@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '0.7.0';
+const VERSION = '0.7.1';
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -29,6 +29,7 @@ const DEFAULTS = {
     end: '2026-12-31',
     goals: { pullups: 7500, pushups: 20000, km: 300, squats: 0 }, // Ziel 0 = ohne Ziel, nur zählen
     lap: 400,
+    squatsPerSet: 6, // Pistol Squats pro Klimmzug-Satz (beide Seiten zusammen), 0 = nicht koppeln
     presets: [[10, 20, 0], [10, 0, 0], [0, 20, 0], [5, 10, 0], [0, 0, 1], [0, 0, 4]],
     updatedAt: 0,
   },
@@ -109,6 +110,23 @@ function stats() {
   return { per: out, totalDays, elapsed, leftInclToday, days };
 }
 
+// Pistol Squats an Klimmzüge koppeln: so viele Sätze wie Klimmzug-Sätze, je squatsPerSet Wdh.
+function pullSetSize() {
+  const from = addDays(todayStr(), -14);
+  const v = live().filter(e => e.pullups > 0 && e.date >= from && !/^Altstand|^nachgetragen/.test(e.note || '')).map(e => e.pullups).sort((a, b) => a - b);
+  if (v.length) return v[Math.floor(v.length / 2)];
+  const pr = db.settings.presets.find(p => p[0] > 0);
+  return pr ? pr[0] : 10;
+}
+function squatPlan(st) {
+  const per = +db.settings.squatsPerSet || 0, pu = st.per.pullups;
+  if (!per || db.settings.goals.squats || !st.leftInclToday) return null;
+  const size = pullSetSize();
+  const setsToday = Math.ceil(pu.perDayFromToday / size);
+  const soll = setsToday * per, today = st.per.squats.today;
+  return { size, per, setsToday, soll, today, left: Math.max(soll - today, 0), toEnd: Math.ceil(Math.max(pu.goal - (pu.total - pu.today), 0) / size) * per };
+}
+
 /* ---------- UI: Heute ---------- */
 let selectedDay = null; // null = heute
 let runMode = 'laps';
@@ -118,10 +136,16 @@ function renderProgress() {
   $('#challengename').textContent = s.name;
   $('#progress').innerHTML = EX.map(x => {
     const p = st.per[x.k], diff = p.total - p.expected;
-    if (!p.goal) return `<div class="card" style="--c:${x.c}">
+    if (!p.goal) {
+      const q = x.k === 'squats' ? squatPlan(st) : null;
+      return `<div class="card" style="--c:${x.c}">
       <div class="head"><span class="name">${x.name}</span><span class="nums"><b>${x.f(p.total)}</b> gesamt</span></div>
-      <div class="today-left">Heute <b>${x.f(p.today)}</b> <span class="hint">· noch kein Ziel (in „Mehr“ festlegen)</span></div>
+      ${q ? `<div class="today-left">${q.left <= 0 ? `<span class="ok">Heute geschafft</span> · ${fmt(q.today)} gemacht`
+          : `Heute noch <b>${fmt(q.left)}</b> <span class="hint">(Soll ${fmt(q.soll)} = ${q.setsToday} KZ-Sätze × ${q.per}, ${fmt(q.today)} gemacht)</span>`}</div>
+        <div class="sub"><span class="hint">Satz-Größe KZ: ${q.size} · bis ${dayLabel(s.end)} ca. ${fmt(q.toEnd)}</span></div>`
+        : `<div class="today-left">Heute <b>${x.f(p.today)}</b> <span class="hint">· noch kein Ziel (in „Mehr“ festlegen)</span></div>`}
     </div>`;
+    }
     const ceil = v => x.k === 'km' ? fmtKm(Math.ceil(v * 10) / 10) + ' km' : fmt(Math.ceil(v));
     const done = p.remaining <= 0;
     return `<div class="card" style="--c:${x.c}">
@@ -326,7 +350,7 @@ const sf = $('#settings');
 function fillSettings() {
   const s = db.settings;
   sf.name.value = s.name; sf.start.value = s.start; sf.end.value = s.end;
-  sf.g_pullups.value = s.goals.pullups; sf.g_pushups.value = s.goals.pushups; sf.g_km.value = s.goals.km; sf.g_squats.value = s.goals.squats || ''; sf.lap.value = s.lap;
+  sf.g_pullups.value = s.goals.pullups; sf.g_pushups.value = s.goals.pushups; sf.g_km.value = s.goals.km; sf.g_squats.value = s.goals.squats || ''; sf.squatsPerSet.value = s.squatsPerSet ?? 6; sf.lap.value = s.lap;
   sf.presets.value = s.presets.map(p => p.join(',')).join('\n');
   $('#ver').textContent = VERSION;
 }
@@ -338,6 +362,7 @@ sf.addEventListener('submit', ev => {
   if (!sf.start.value || !sf.end.value || sf.end.value < sf.start.value) { toast('Start/Ende prüfen'); return; }
   db.settings = { ...db.settings, name: sf.name.value.trim() || 'Challenge', start: sf.start.value, end: sf.end.value,
     goals: { pullups: +sf.g_pullups.value || 0, pushups: +sf.g_pushups.value || 0, km: +sf.g_km.value || 0, squats: Math.max(0, Math.round(+sf.g_squats.value || 0)) },
+    squatsPerSet: Math.max(0, Math.round(+sf.squatsPerSet.value || 0)),
     lap: Math.max(50, +sf.lap.value || 400), presets: presets.length ? presets : DEFAULTS.settings.presets, updatedAt: Date.now() };
   persist(); fillSettings(); toast('Einstellungen gespeichert');
 });

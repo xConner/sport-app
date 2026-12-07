@@ -119,7 +119,11 @@
         <label>Liegestütze <input name="g_pushups" type="number" inputmode="numeric" min="0"></label>
         <label>Laufen km <input name="g_km" type="number" inputmode="decimal" min="0" step="any"></label>
       </div>
-      <label>Pistol Squats (leer = kein Ziel, nur zählen) <input name="g_squats" type="number" inputmode="numeric" min="0" placeholder="kein Ziel"></label>
+      <div class="row two">
+        <label>Pistol Squats pro Klimmzug-Satz <input name="squatsPerSet" type="number" inputmode="numeric" min="0" step="1"></label>
+        <label>oder festes Ziel Pistol Squats <input name="g_squats" type="number" inputmode="numeric" min="0" placeholder="kein festes Ziel"></label>
+      </div>
+      <p class="hint">Pistol Squats: Tagessoll = Klimmzug-Sätze, die du heute brauchst, × Wdh. pro Satz (beide Seiten zusammen, z. B. 6 = 3 pro Bein). Ein festes Ziel ersetzt die Kopplung. 0 und leer = nur zählen.</p>
       <label>Rundenlänge (m) <input name="lap" type="number" inputmode="numeric" min="50" step="1"></label>
 
       <h2>Schnell-Buttons</h2>
