@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '0.6.1';
+const VERSION = '0.7.0';
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -19,7 +19,7 @@ const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 const dayLabel = s => { const d = parseDate(s); return `${WD[d.getDay()]} ${pad(d.getDate())}.${pad(d.getMonth() + 1)}.`; };
 
 /* ---------- Speicher (lokal, sync-fähig) ---------- */
-// Jeder Eintrag: { id, date, time, pullups, pushups, km, note, updatedAt, deleted }
+// Jeder Eintrag: { id, date, time, pullups, pushups, squats, km, note, updatedAt, deleted } (squats = Assisted Pistol Squats, fehlt bei alten Einträgen)
 // updatedAt + deleted erlauben später Last-Write-Wins-Sync mit Firebase.
 const KEY = 'sporttracker.v1';
 const DEFAULTS = {
@@ -27,7 +27,7 @@ const DEFAULTS = {
     name: 'Challenge 2026',
     start: '2026-11-10',
     end: '2026-12-31',
-    goals: { pullups: 7500, pushups: 20000, km: 300 },
+    goals: { pullups: 7500, pushups: 20000, km: 300, squats: 0 }, // Ziel 0 = ohne Ziel, nur zählen
     lap: 400,
     presets: [[10, 20, 0], [10, 0, 0], [0, 20, 0], [5, 10, 0], [0, 0, 1], [0, 0, 4]],
     updatedAt: 0,
@@ -54,14 +54,14 @@ function persist() {
 }
 const live = () => Object.values(db.entries).filter(e => !e.deleted);
 
-function addEntry({ pullups = 0, pushups = 0, km = 0, date, time, note = '' }) {
+function addEntry({ pullups = 0, pushups = 0, squats = 0, km = 0, date, time, note = '' }) {
   const now = new Date();
   const e = {
     id: uid(), date: date || isoDate(now), time: time || hhmm(now),
     pullups: Math.max(0, Math.round(+pullups || 0)), pushups: Math.max(0, Math.round(+pushups || 0)),
-    km: Math.max(0, round2(+km || 0)), note: (note || '').trim(), updatedAt: Date.now(), deleted: false,
+    squats: Math.max(0, Math.round(+squats || 0)), km: Math.max(0, round2(+km || 0)), note: (note || '').trim(), updatedAt: Date.now(), deleted: false,
   };
-  if (!e.pullups && !e.pushups && !e.km) return null;
+  if (!e.pullups && !e.pushups && !e.squats && !e.km) return null;
   db.entries[e.id] = e; persist(); return e;
 }
 function updateEntry(id, patch) { db.entries[id] = { ...db.entries[id], ...patch, updatedAt: Date.now() }; persist(); }
@@ -71,14 +71,15 @@ function deleteEntry(id) { updateEntry(id, { deleted: true }); }
 const EX = [
   { k: 'pullups', name: 'Klimmzüge', short: 'KZ', c: 'var(--pull)', goal: s => s.goals.pullups, f: n => fmt(n) },
   { k: 'pushups', name: 'Liegestütze', short: 'LS', c: 'var(--push)', goal: s => s.goals.pushups, f: n => fmt(n) },
+  { k: 'squats', name: 'Pistol Squats', short: 'PS', c: 'var(--squat)', goal: s => s.goals.squats || 0, f: n => fmt(n) },
   { k: 'km', name: 'Laufen', short: 'km', c: 'var(--run)', goal: s => s.goals.km, f: n => fmtKm(round2(n)) + ' km' },
 ];
 
 function byDay() {
   const m = {};
   for (const e of live()) {
-    const d = (m[e.date] ||= { pullups: 0, pushups: 0, km: 0, n: 0 });
-    d.pullups += e.pullups; d.pushups += e.pushups; d.km += e.km; d.n++;
+    const d = (m[e.date] ||= { pullups: 0, pushups: 0, squats: 0, km: 0, n: 0 });
+    d.pullups += e.pullups; d.pushups += e.pushups; d.squats += e.squats || 0; d.km += e.km; d.n++;
   }
   return m;
 }
@@ -92,7 +93,7 @@ function stats() {
   const out = {};
   for (const x of EX) {
     let total = 0, before = 0;
-    for (const [d, v] of Object.entries(days)) { total += v[x.k]; if (d < t) before += v[x.k]; }
+    for (const [d, v] of Object.entries(days)) { total += v[x.k] || 0; if (d < t) before += v[x.k] || 0; }
     const goal = x.goal(s), today = (days[t] || {})[x.k] || 0;
     const remaining = Math.max(goal - total, 0);
     // Tagessoll für heute: was ab heute Morgen noch fehlte, gleichmäßig verteilt
@@ -117,6 +118,10 @@ function renderProgress() {
   $('#challengename').textContent = s.name;
   $('#progress').innerHTML = EX.map(x => {
     const p = st.per[x.k], diff = p.total - p.expected;
+    if (!p.goal) return `<div class="card" style="--c:${x.c}">
+      <div class="head"><span class="name">${x.name}</span><span class="nums"><b>${x.f(p.total)}</b> gesamt</span></div>
+      <div class="today-left">Heute <b>${x.f(p.today)}</b> <span class="hint">· noch kein Ziel (in „Mehr“ festlegen)</span></div>
+    </div>`;
     const ceil = v => x.k === 'km' ? fmtKm(Math.ceil(v * 10) / 10) + ' km' : fmt(Math.ceil(v));
     const done = p.remaining <= 0;
     return `<div class="card" style="--c:${x.c}">
@@ -136,10 +141,11 @@ function renderProgress() {
   }).join('');
 }
 
-function presetLabel([pu, ps, laps]) {
+function presetLabel([pu, ps, laps, sq]) {
   const parts = [];
   if (pu) parts.push(`${pu} KZ`);
   if (ps) parts.push(`${ps} LS`);
+  if (sq) parts.push(`${sq} PS`);
   if (laps) parts.push(`${laps} ${laps === 1 ? 'Runde' : 'Runden'}`);
   return parts.join(' + ') || '—';
 }
@@ -150,8 +156,8 @@ function renderPresets() {
 }
 $('#presets').addEventListener('click', ev => {
   const b = ev.target.closest('button[data-i]'); if (!b) return;
-  const [pu, ps, laps] = db.settings.presets[+b.dataset.i];
-  const e = addEntry({ pullups: pu, pushups: ps, km: laps * db.settings.lap / 1000, date: selectedDay || undefined });
+  const [pu, ps, laps, sq] = db.settings.presets[+b.dataset.i];
+  const e = addEntry({ pullups: pu, pushups: ps, squats: sq || 0, km: laps * db.settings.lap / 1000, date: selectedDay || undefined });
   if (e) { navigator.vibrate?.(15); toast(`${presetLabel(db.settings.presets[+b.dataset.i])} gespeichert`, () => deleteEntry(e.id)); }
 });
 
@@ -159,6 +165,7 @@ function entryText(e) {
   const p = [];
   if (e.pullups) p.push(`<b style="color:var(--pull)">${e.pullups}</b> KZ`);
   if (e.pushups) p.push(`<b style="color:var(--push)">${e.pushups}</b> LS`);
+  if (e.squats) p.push(`<b style="color:var(--squat)">${e.squats}</b> PS`);
   if (e.km) {
     const laps = e.km * 1000 / db.settings.lap;
     p.push(`<b style="color:var(--run)">${fmtKm(e.km)}</b> km` + (Math.abs(laps - Math.round(laps)) < 1e-6 ? ` <em>(${Math.round(laps)} Rd.)</em>` : ''));
@@ -172,7 +179,7 @@ function renderDay() {
   const isToday = d === todayStr();
   $('#daytitle').innerHTML = isToday ? 'Heute' : `${dayLabel(d)} <button type="button" id="backtoday">zurück zu heute</button>`;
   const list = live().filter(e => e.date === d).sort((a, b) => b.time.localeCompare(a.time) || b.updatedAt - a.updatedAt);
-  const sum = list.reduce((a, e) => (a.pullups += e.pullups, a.pushups += e.pushups, a.km += e.km, a), { pullups: 0, pushups: 0, km: 0 });
+  const sum = list.reduce((a, e) => (a.pullups += e.pullups, a.pushups += e.pushups, a.squats += e.squats || 0, a.km += e.km, a), { pullups: 0, pushups: 0, squats: 0, km: 0 });
   $('#daytotals').innerHTML = EX.map(x => `<span class="pill" style="--c:${x.c}"><b>${x.f(sum[x.k])}</b> ${x.k === 'km' ? '' : x.short}</span>`).join('')
     + `<span class="pill">${list.length} ${list.length === 1 ? 'Satz' : 'Sätze'}</span>`;
   $('#daylog').innerHTML = list.length ? list.map(e =>
@@ -209,11 +216,11 @@ form.addEventListener('submit', ev => {
   ev.preventDefault();
   const v = +form.run.value || 0;
   const km = runMode === 'laps' ? v * db.settings.lap / 1000 : v;
-  const e = addEntry({ pullups: form.pullups.value, pushups: form.pushups.value, km,
+  const e = addEntry({ pullups: form.pullups.value, pushups: form.pushups.value, squats: form.squats.value, km,
     date: form.date.value || selectedDay || undefined, time: form.time.value || undefined, note: form.note.value });
   if (!e) { toast('Erst etwas eintragen 🙂'); return; }
   if (form.date.value && form.date.value !== todayStr()) selectedDay = form.date.value;
-  form.pullups.value = form.pushups.value = form.run.value = 0; form.note.value = ''; form.time.value = '';
+  form.pullups.value = form.pushups.value = form.squats.value = form.run.value = 0; form.note.value = ''; form.time.value = '';
   updateRunHint(); navigator.vibrate?.(15);
   toast('Satz gespeichert', () => deleteEntry(e.id));
 });
@@ -227,7 +234,7 @@ const dlg = $('#edit'), ef = $('#editform');
 let editId = null;
 function openEdit(id) {
   const e = db.entries[id]; if (!e) return; editId = id;
-  ef.pullups.value = e.pullups; ef.pushups.value = e.pushups; ef.km.value = e.km; ef.note.value = e.note || '';
+  ef.pullups.value = e.pullups; ef.pushups.value = e.pushups; ef.squats.value = e.squats || 0; ef.km.value = e.km; ef.note.value = e.note || '';
   ef.date.value = e.date; ef.time.value = e.time;
   dlg.showModal();
 }
@@ -236,7 +243,7 @@ dlg.addEventListener('close', () => {
   if (dlg.returnValue === 'delete') { const id = editId; deleteEntry(id); toast('Eintrag gelöscht', () => updateEntry(id, { deleted: false })); }
   if (dlg.returnValue === 'save') updateEntry(editId, {
     pullups: Math.max(0, Math.round(+ef.pullups.value || 0)), pushups: Math.max(0, Math.round(+ef.pushups.value || 0)),
-    km: Math.max(0, round2(+ef.km.value || 0)), note: ef.note.value.trim(), date: ef.date.value || db.entries[editId].date, time: ef.time.value || db.entries[editId].time,
+    squats: Math.max(0, Math.round(+ef.squats.value || 0)), km: Math.max(0, round2(+ef.km.value || 0)), note: ef.note.value.trim(), date: ef.date.value || db.entries[editId].date, time: ef.time.value || db.entries[editId].time,
   });
   editId = null;
 });
@@ -253,7 +260,7 @@ function renderPlan() {
       <div><small>Ende</small><b>${endLabel}</b></div>
     </div></div>
     <h2>Was du pro Tag brauchst</h2>
-    <div class="plan-grid">${EX.map(x => {
+    <div class="plan-grid">${EX.filter(x => x.goal(s)).map(x => {
       const p = st.per[x.k];
       const r = v => x.k === 'km' ? fmtKm(Math.ceil(v * 10) / 10) : fmt(Math.ceil(v));
       const reach = p.projected >= p.goal;
@@ -285,7 +292,7 @@ function renderHistory() {
   const xOf = d => P + (W - P - 8) * Math.min(Math.max(dayDiff(s.start, d), 0), total - 1) / Math.max(total - 1, 1);
   const yOf = pct => H - P - (H - P - 10) * Math.min(pct, 1.1) / 1.1;
   let lines = '';
-  for (const x of EX) {
+  for (const x of EX.filter(x => x.goal(s))) {
     let cum = 0; const pts = [];
     const pre = Object.entries(st.days).filter(([d]) => d < s.start).reduce((a, [, v]) => a + v[x.k], 0);
     cum = pre;
@@ -297,11 +304,11 @@ function renderHistory() {
   const today = `<line x1="${xOf(t)}" x2="${xOf(t)}" y1="10" y2="${H - P}" stroke="var(--muted)" stroke-width="1" opacity=".5"/>`;
   const axis = `<text x="${P}" y="${H - 8}" font-size="10" fill="var(--muted)">${dayLabel(s.start)}</text><text x="${W - 8}" y="${H - 8}" font-size="10" text-anchor="end" fill="var(--muted)">${dayLabel(s.end)}</text>`;
   $('#chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Fortschritt in Prozent">${grid}${ideal}${today}${lines}${axis}</svg>
-    <div class="legend">${EX.map(x => `<span style="--c:${x.c}">${x.name}</span>`).join('')}<span style="--c:transparent;border-bottom:1px dashed var(--muted)">Plan</span></div>`;
+    <div class="legend">${EX.filter(x => x.goal(s)).map(x => `<span style="--c:${x.c}">${x.name}</span>`).join('')}<span style="--c:transparent;border-bottom:1px dashed var(--muted)">Plan</span></div>`;
 
-  $('#history').innerHTML = `<table><thead><tr><th>Tag</th><th>KZ</th><th>LS</th><th>km</th><th>Sätze</th></tr></thead><tbody>
-    ${rows.map(d => { const v = st.days[d] || { pullups: 0, pushups: 0, km: 0, n: 0 };
-      return `<tr class="click${d === t ? ' today' : ''}" data-day="${d}"><td>${dayLabel(d)}</td><td>${fmt(v.pullups)}</td><td>${fmt(v.pushups)}</td><td>${fmtKm(round2(v.km))}</td><td>${v.n}</td></tr>`; }).join('')}
+  $('#history').innerHTML = `<table><thead><tr><th>Tag</th><th>KZ</th><th>LS</th><th>PS</th><th>km</th><th>Sätze</th></tr></thead><tbody>
+    ${rows.map(d => { const v = st.days[d] || { pullups: 0, pushups: 0, squats: 0, km: 0, n: 0 };
+      return `<tr class="click${d === t ? ' today' : ''}" data-day="${d}"><td>${dayLabel(d)}</td><td>${fmt(v.pullups)}</td><td>${fmt(v.pushups)}</td><td>${fmt(v.squats)}</td><td>${fmtKm(round2(v.km))}</td><td>${v.n}</td></tr>`; }).join('')}
     </tbody></table><p class="hint">Tipp: Tag antippen, um seine Sätze zu sehen, zu bearbeiten oder nachzutragen.</p>`;
 }
 $('#history').addEventListener('click', ev => {
@@ -319,18 +326,18 @@ const sf = $('#settings');
 function fillSettings() {
   const s = db.settings;
   sf.name.value = s.name; sf.start.value = s.start; sf.end.value = s.end;
-  sf.g_pullups.value = s.goals.pullups; sf.g_pushups.value = s.goals.pushups; sf.g_km.value = s.goals.km; sf.lap.value = s.lap;
+  sf.g_pullups.value = s.goals.pullups; sf.g_pushups.value = s.goals.pushups; sf.g_km.value = s.goals.km; sf.g_squats.value = s.goals.squats || ''; sf.lap.value = s.lap;
   sf.presets.value = s.presets.map(p => p.join(',')).join('\n');
   $('#ver').textContent = VERSION;
 }
 sf.addEventListener('submit', ev => {
   ev.preventDefault();
   const presets = sf.presets.value.split('\n').map(l => l.split(/[,;\s]+/).filter(Boolean).map(Number))
-    .filter(p => p.length && p.every(n => n >= 0 && Number.isFinite(n))).map(p => [Math.round(p[0] || 0), Math.round(p[1] || 0), +(p[2] || 0)])
-    .filter(p => p[0] || p[1] || p[2]).slice(0, 12);
+    .filter(p => p.length && p.every(n => n >= 0 && Number.isFinite(n))).map(p => [Math.round(p[0] || 0), Math.round(p[1] || 0), +(p[2] || 0), Math.round(p[3] || 0)])
+    .map(p => p[3] ? p : p.slice(0, 3)).filter(p => p[0] || p[1] || p[2] || p[3]).slice(0, 12);
   if (!sf.start.value || !sf.end.value || sf.end.value < sf.start.value) { toast('Start/Ende prüfen'); return; }
   db.settings = { ...db.settings, name: sf.name.value.trim() || 'Challenge', start: sf.start.value, end: sf.end.value,
-    goals: { pullups: +sf.g_pullups.value || 0, pushups: +sf.g_pushups.value || 0, km: +sf.g_km.value || 0 },
+    goals: { pullups: +sf.g_pullups.value || 0, pushups: +sf.g_pushups.value || 0, km: +sf.g_km.value || 0, squats: Math.max(0, Math.round(+sf.g_squats.value || 0)) },
     lap: Math.max(50, +sf.lap.value || 400), presets: presets.length ? presets : DEFAULTS.settings.presets, updatedAt: Date.now() };
   persist(); fillSettings(); toast('Einstellungen gespeichert');
 });

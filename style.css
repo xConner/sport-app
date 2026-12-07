@@ -1,7 +1,7 @@
 :root {
   --bg: #0f1115; --surface: #181b22; --surface2: #222631; --line: #2c313d;
   --text: #eef0f4; --muted: #9aa1b0; --accent: #4ade80; --accent-ink: #062b14;
-  --pull: #60a5fa; --push: #f59e0b; --run: #f472b6; --danger: #f87171;
+  --pull: #60a5fa; --push: #f59e0b; --run: #f472b6; --squat: #34d399; --danger: #f87171;
   --radius: 14px;
   color-scheme: dark;
 }
@@ -9,7 +9,7 @@
   :root {
     --bg: #f4f5f8; --surface: #ffffff; --surface2: #eceef3; --line: #dde0e7;
     --text: #12141a; --muted: #5d6474; --accent: #16a34a; --accent-ink: #ffffff;
-    --pull: #2563eb; --push: #d97706; --run: #db2777; --danger: #dc2626;
+    --pull: #2563eb; --push: #d97706; --run: #db2777; --squat: #059669; --danger: #dc2626;
     color-scheme: light;
   }
 }

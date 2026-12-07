@@ -48,6 +48,14 @@
         </div>
       </div>
       <div class="row">
+        <label>Pistol Squats <small class="hint">(assisted, beide Beine zusammen)</small></label>
+        <div class="stepper" data-field="squats">
+          <button type="button" data-d="-5">−5</button><button type="button" data-d="-1">−1</button>
+          <input type="number" inputmode="numeric" min="0" step="1" name="squats" value="0">
+          <button type="button" data-d="1">+1</button><button type="button" data-d="5">+5</button>
+        </div>
+      </div>
+      <div class="row">
         <label>Laufen
           <span class="seg" id="runmode">
             <button type="button" data-mode="laps" class="on">Runden</button><button type="button" data-mode="km">km</button>
@@ -111,10 +119,11 @@
         <label>Liegestütze <input name="g_pushups" type="number" inputmode="numeric" min="0"></label>
         <label>Laufen km <input name="g_km" type="number" inputmode="decimal" min="0" step="any"></label>
       </div>
+      <label>Pistol Squats (leer = kein Ziel, nur zählen) <input name="g_squats" type="number" inputmode="numeric" min="0" placeholder="kein Ziel"></label>
       <label>Rundenlänge (m) <input name="lap" type="number" inputmode="numeric" min="50" step="1"></label>
 
       <h2>Schnell-Buttons</h2>
-      <p class="hint">Eine Zeile pro Button: Klimmzüge, Liegestütze, Runden. Beispiel: <code>10,20,0</code></p>
+      <p class="hint">Eine Zeile pro Button: Klimmzüge, Liegestütze, Runden, Pistol Squats (optional). Beispiel: <code>10,20,0</code> oder <code>0,0,0,6</code></p>
       <textarea name="presets" rows="7"></textarea>
       <button type="submit" class="primary">Speichern</button>
     </form>
@@ -211,6 +220,9 @@
     </div>
     <div class="row two">
       <label>Laufen km <input name="km" type="number" inputmode="decimal" min="0" step="any"></label>
+      <label>Pistol Squats <input name="squats" type="number" inputmode="numeric" min="0"></label>
+    </div>
+    <div class="row">
       <label>Notiz <input name="note" type="text" maxlength="140"></label>
     </div>
     <div class="row two">
