@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '0.7.2';
+const VERSION = '0.8.0';
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -27,7 +27,8 @@ const DEFAULTS = {
     name: 'Challenge 2026',
     start: '2026-11-10',
     end: '2026-12-31',
-    goals: { pullups: 7500, pushups: 20000, km: 300, squats: 0 }, // Ziel 0 = ohne Ziel, nur zählen
+    goals: { pullups: 7500, pushups: 20000, km: 300, squats: 2250 }, // squats: 15 Sätze × 6 × 25 Tage (07.–31.12.)
+    squatsStart: '2026-12-07', // Pistol Squats laufen erst ab hier
     lap: 400,
     squatsPerSet: 6, // Pistol Squats pro Klimmzug-Satz (beide Seiten zusammen), 0 = nicht koppeln
     presets: [[10, 20, 0], [10, 0, 0], [0, 20, 0], [5, 10, 0], [0, 0, 1], [0, 0, 4]],
@@ -48,6 +49,13 @@ function load() {
   return structuredClone(DEFAULTS);
 }
 let db = load();
+// Einmalig (v0.8): Pistol-Squat-Ziel 15 × 6 pro Tag ab 07.12. und Schnellbutton „6 PS“
+if ((db.settings.migr || 0) < 1) {
+  const s = db.settings;
+  db.settings = { ...s, migr: 1, squatsStart: '2026-12-07', goals: { ...s.goals, squats: 2250 },
+    presets: s.presets.some(p => p[3] && !p[0] && !p[1] && !p[2]) ? s.presets : [...s.presets, [0, 0, 0, 6]].slice(0, 12), updatedAt: Date.now() };
+  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {}
+}
 function persist() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); }
   catch (e) { toast('Speichern fehlgeschlagen: ' + e.message); }
@@ -93,6 +101,10 @@ function stats() {
   const leftAfterToday = Math.max(leftInclToday - 1, 0);
   const out = {};
   for (const x of EX) {
+    // Eigener Start (Pistol Squats ab squatsStart), sonst Challenge-Start
+    const xs = x.k === 'squats' && s.squatsStart && s.squatsStart > s.start ? s.squatsStart : s.start;
+    const totalDays = dayDiff(xs, s.end) + 1;
+    const elapsed = Math.min(Math.max(dayDiff(xs, t) + 1, 1), totalDays);
     let total = 0, before = 0;
     for (const [d, v] of Object.entries(days)) { total += v[x.k] || 0; if (d < t) before += v[x.k] || 0; }
     const goal = x.goal(s), today = (days[t] || {})[x.k] || 0;
