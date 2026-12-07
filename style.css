@@ -70,7 +70,7 @@ button:active, .btn:active { transform: scale(.97); }
 .row.two { grid-template-columns: 1fr 1fr; gap: 8px; }
 .row.three { grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 label { font-size: 14px; color: var(--muted); display: grid; gap: 4px; }
-.row > label:first-child:not(:only-child) { display: flex; align-items: center; justify-content: space-between; }
+.row > label:first-child:has(+ .stepper) { display: flex; align-items: center; justify-content: space-between; }
 input, textarea {
   font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
   border-radius: 10px; padding: 10px; width: 100%; min-width: 0;
