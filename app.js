@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '0.8.0';
+const VERSION = '0.9.0';
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -27,8 +27,10 @@ const DEFAULTS = {
     name: 'Challenge 2026',
     start: '2026-11-10',
     end: '2026-12-31',
-    goals: { pullups: 7500, pushups: 20000, km: 300, squats: 2250 }, // squats: 15 Sätze × 6 × 25 Tage (07.–31.12.)
+    goals: { pullups: 7500, pushups: 20000, km: 300, squats: 1170 }, // squats: 15 Sätze × 6 × 13 Trainingstage (07., 08. und jeden 2. Tag ab 10.12.)
     squatsStart: '2026-12-07', // Pistol Squats laufen erst ab hier
+    squatsEvery: 2, // Pistol Squats nur jeden n-ten Tag (1 = täglich)
+    squatsRhythmFrom: '2026-12-08', // Anker des n-Tage-Rhythmus (davor täglich): 08., 10., 12. …
     lap: 400,
     squatsPerSet: 6, // Pistol Squats pro Klimmzug-Satz (beide Seiten zusammen), 0 = nicht koppeln
     presets: [[10, 20, 0], [10, 0, 0], [0, 20, 0], [5, 10, 0], [0, 0, 1], [0, 0, 4]],
@@ -54,6 +56,12 @@ if ((db.settings.migr || 0) < 1) {
   const s = db.settings;
   db.settings = { ...s, migr: 1, squatsStart: '2026-12-07', goals: { ...s.goals, squats: 2250 },
     presets: s.presets.some(p => p[3] && !p[0] && !p[1] && !p[2]) ? s.presets : [...s.presets, [0, 0, 0, 6]].slice(0, 12), updatedAt: Date.now() };
+  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {}
+}
+// Einmalig (v0.9): Pistol Squats nur jeden 2. Tag ab 10.12. → Ziel 1.170 (13 Trainingstage × 90)
+if ((db.settings.migr || 0) < 2) {
+  const s = db.settings;
+  db.settings = { ...s, migr: 2, squatsEvery: 2, squatsRhythmFrom: '2026-12-08', goals: { ...s.goals, squats: 1170 }, updatedAt: Date.now() };
   try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {}
 }
 function persist() {
@@ -93,6 +101,15 @@ function byDay() {
   return m;
 }
 
+// Pistol-Squat-Trainingstag? (ab squatsStart; ab squatsRhythmFrom nur jeden squatsEvery-ten Tag)
+function isSquatDay(d, s = db.settings) {
+  const st = s.squatsStart && s.squatsStart > s.start ? s.squatsStart : s.start;
+  if (d < st || d > s.end) return false;
+  const ev = Math.max(1, Math.round(+s.squatsEvery || 1)), rf = s.squatsRhythmFrom || st;
+  return d < rf || dayDiff(rf, d) % ev === 0;
+}
+const nextSquatDay = (from, s = db.settings) => { for (let d = from; d <= s.end; d = addDays(d, 1)) if (isSquatDay(d, s)) return d; return null; };
+
 function stats() {
   const s = db.settings, t = todayStr(), days = byDay();
   const totalDays = dayDiff(s.start, s.end) + 1;
@@ -103,21 +120,30 @@ function stats() {
   for (const x of EX) {
     // Eigener Start (Pistol Squats ab squatsStart), sonst Challenge-Start
     const xs = x.k === 'squats' && s.squatsStart && s.squatsStart > s.start ? s.squatsStart : s.start;
-    const totalDays = dayDiff(xs, s.end) + 1;
-    const elapsed = Math.min(Math.max(dayDiff(xs, t) + 1, 1), totalDays);
+    let totalDays = dayDiff(xs, s.end) + 1;
+    let elapsed = Math.min(Math.max(dayDiff(xs, t) + 1, 1), totalDays);
+    let lInc = leftInclToday, lAfter = leftAfterToday, rest = false;
+    if (x.k === 'squats') { // nur Trainingstage zählen (Rhythmus)
+      totalDays = elapsed = lInc = lAfter = 0;
+      for (let d = xs; d <= s.end; d = addDays(d, 1)) if (isSquatDay(d, s)) {
+        totalDays++; if (d <= t) elapsed++; if (d >= t) lInc++; if (d > t) lAfter++;
+      }
+      rest = !isSquatDay(t, s); if (rest) lInc = 0;
+      totalDays = Math.max(totalDays, 1); elapsed = Math.max(elapsed, 1);
+    }
     let total = 0, before = 0;
     for (const [d, v] of Object.entries(days)) { total += v[x.k] || 0; if (d < t) before += v[x.k] || 0; }
     const goal = x.goal(s), today = (days[t] || {})[x.k] || 0;
     const remaining = Math.max(goal - total, 0);
     // Tagessoll für heute: was ab heute Morgen noch fehlte, gleichmäßig verteilt
-    const perDayFromToday = leftInclToday ? Math.max(goal - before, 0) / leftInclToday : 0;
+    const perDayFromToday = lInc ? Math.max(goal - before, 0) / lInc : 0;
     const todayLeft = Math.max(perDayFromToday - today, 0);
     // Ab morgen nötig, wenn heute nichts mehr kommt
-    const perDayFromTomorrow = leftAfterToday ? remaining / leftAfterToday : remaining;
+    const perDayFromTomorrow = lAfter ? remaining / lAfter : remaining;
     const expected = goal * elapsed / totalDays;   // linearer Sollstand bis Ende heute
     const avg = total / elapsed;
     const projected = avg * totalDays;
-    out[x.k] = { goal, total, today, remaining, perDayFromToday, todayLeft, perDayFromTomorrow, expected, avg, projected, pct: goal ? total / goal : 0 };
+    out[x.k] = { goal, total, today, remaining, perDayFromToday, todayLeft, perDayFromTomorrow, expected, avg, projected, pct: goal ? total / goal : 0, rest, next: rest ? nextSquatDay(t, s) : null, nextSoll: rest && lAfter ? remaining / lAfter : 0 };
   }
   return { per: out, totalDays, elapsed, leftInclToday, days };
 }
@@ -171,6 +197,7 @@ function renderProgress() {
         <span class="${diff >= 0 ? 'ok' : 'behind'}">${diff >= 0 ? '+' : '−'}${ceil(Math.abs(diff))} ggü. Plan</span>
       </div>
       <div class="today-left">${done ? '<span class="ok">Ziel erreicht 🎉</span>'
+        : p.rest ? `<span class="ok">Heute Pause</span>${p.today ? ` · ${ceil(p.today)} gemacht` : ''}${p.next ? ` <span class="hint">· nächster Tag ${dayLabel(p.next)}, Soll ${ceil(p.nextSoll)}</span>` : ''}`
         : p.todayLeft <= 0 ? `<span class="ok">Heute geschafft</span> · ${ceil(p.today)} gemacht`
         : `Heute noch <b>${ceil(p.todayLeft)}</b> <span class="hint">(Soll ${ceil(p.perDayFromToday)}, ${ceil(p.today)} gemacht)</span>`}</div>
     </div>`;
@@ -362,7 +389,7 @@ const sf = $('#settings');
 function fillSettings() {
   const s = db.settings;
   sf.name.value = s.name; sf.start.value = s.start; sf.end.value = s.end;
-  sf.g_pullups.value = s.goals.pullups; sf.g_pushups.value = s.goals.pushups; sf.g_km.value = s.goals.km; sf.g_squats.value = s.goals.squats || ''; sf.squatsPerSet.value = s.squatsPerSet ?? 6; sf.lap.value = s.lap;
+  sf.g_pullups.value = s.goals.pullups; sf.g_pushups.value = s.goals.pushups; sf.g_km.value = s.goals.km; sf.g_squats.value = s.goals.squats || ''; sf.squatsPerSet.value = s.squatsPerSet ?? 6; sf.squatsEvery.value = s.squatsEvery || 1; sf.lap.value = s.lap;
   sf.presets.value = s.presets.map(p => p.join(',')).join('\n');
   $('#ver').textContent = VERSION;
 }
@@ -375,6 +402,7 @@ sf.addEventListener('submit', ev => {
   db.settings = { ...db.settings, name: sf.name.value.trim() || 'Challenge', start: sf.start.value, end: sf.end.value,
     goals: { pullups: +sf.g_pullups.value || 0, pushups: +sf.g_pushups.value || 0, km: +sf.g_km.value || 0, squats: Math.max(0, Math.round(+sf.g_squats.value || 0)) },
     squatsPerSet: Math.max(0, Math.round(+sf.squatsPerSet.value || 0)),
+    squatsEvery: Math.max(1, Math.round(+sf.squatsEvery.value || 1)),
     lap: Math.max(50, +sf.lap.value || 400), presets: presets.length ? presets : DEFAULTS.settings.presets, updatedAt: Date.now() };
   persist(); fillSettings(); toast('Einstellungen gespeichert');
 });
