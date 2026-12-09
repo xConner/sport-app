@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '0.10.0';
+const VERSION = '0.10.1';
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -28,14 +28,14 @@ const DEFAULTS = {
     name: 'Challenge 2026',
     start: '2026-11-10',
     end: '2026-12-31',
-    goals: { pullups: 7500, pushups: 20000, km: 300, squats: 1170 }, // squats: 15 Sätze × 6 × 13 Trainingstage (07., 08. und jeden 2. Tag ab 10.12.)
+    goals: { pullups: 7500, pushups: 20000, km: 300, squats: 0 }, // squats: kein Ziel mehr (seit 09.12.), nur zählen
     squatsStart: '2026-12-07', // Pistol Squats laufen erst ab hier
     squatsEvery: 2, // Pistol Squats nur jeden n-ten Tag (1 = täglich)
     squatsRhythmFrom: '2026-12-08', // Anker des n-Tage-Rhythmus (davor täglich): 08., 10., 12. …
     lap: 400,
     lsitSet: 0, // L-Sit: Sekunden pro Satz (0 = noch offen, kommt nach Max-Test)
     lsitSets: 0, // L-Sit: Sätze pro Tag (0 = kein Tagessoll)
-    squatsPerSet: 6, // Pistol Squats pro Klimmzug-Satz (beide Seiten zusammen), 0 = nicht koppeln
+    squatsPerSet: 0, // Pistol Squats pro Klimmzug-Satz (beide Seiten zusammen), 0 = nicht koppeln
     presets: [[10, 20, 0], [10, 0, 0], [0, 20, 0], [5, 10, 0], [0, 0, 1], [0, 0, 4]],
     updatedAt: 0,
   },
@@ -65,6 +65,12 @@ if ((db.settings.migr || 0) < 1) {
 if ((db.settings.migr || 0) < 2) {
   const s = db.settings;
   db.settings = { ...s, migr: 2, squatsEvery: 2, squatsRhythmFrom: '2026-12-08', goals: { ...s.goals, squats: 1170 }, updatedAt: Date.now() };
+  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {}
+}
+// Einmalig (v0.10.1): Pistol Squats ohne Ziel und ohne Kopplung an Klimmzüge, nur zählen
+if ((db.settings.migr || 0) < 3) {
+  const s = db.settings;
+  db.settings = { ...s, migr: 3, squatsPerSet: 0, goals: { ...s.goals, squats: 0 }, updatedAt: Date.now() };
   try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {}
 }
 function persist() {
@@ -194,7 +200,7 @@ function renderProgress() {
       ${q ? `<div class="today-left">${q.left <= 0 ? `<span class="ok">Heute geschafft</span> · ${fmt(q.today)} gemacht`
           : `Heute noch <b>${fmt(q.left)}</b> <span class="hint">(Soll ${fmt(q.soll)} = ${q.setsToday} KZ-Sätze × ${q.per}, ${fmt(q.today)} gemacht)</span>`}</div>
         <div class="sub"><span class="hint">Satz-Größe KZ: ${q.size} · bis ${dayLabel(s.end)} ca. ${fmt(q.toEnd)}</span></div>`
-        : `<div class="today-left">Heute <b>${x.f(p.today)}</b> <span class="hint">· noch kein Ziel (in „Mehr“ festlegen)</span></div>`}
+        : `<div class="today-left">Heute <b>${x.f(p.today)}</b> ${x.k === 'squats' ? '' : '<span class="hint">· noch kein Ziel (in „Mehr“ festlegen)</span>'}</div>`}
     </div>`;
     }
     const ceil = v => x.k === 'km' ? fmtKm(Math.ceil(v * 10) / 10) + ' km' : fmt(Math.ceil(v));
@@ -406,7 +412,7 @@ const sf = $('#settings');
 function fillSettings() {
   const s = db.settings;
   sf.name.value = s.name; sf.start.value = s.start; sf.end.value = s.end;
-  sf.g_pullups.value = s.goals.pullups; sf.g_pushups.value = s.goals.pushups; sf.g_km.value = s.goals.km; sf.g_squats.value = s.goals.squats || ''; sf.squatsPerSet.value = s.squatsPerSet ?? 6; sf.squatsEvery.value = s.squatsEvery || 1; sf.lap.value = s.lap; sf.lsitSet.value = s.lsitSet || ''; sf.lsitSets.value = s.lsitSets || '';
+  sf.g_pullups.value = s.goals.pullups; sf.g_pushups.value = s.goals.pushups; sf.g_km.value = s.goals.km; sf.g_squats.value = s.goals.squats || ''; sf.squatsPerSet.value = s.squatsPerSet ?? 0; sf.squatsEvery.value = s.squatsEvery || 1; sf.lap.value = s.lap; sf.lsitSet.value = s.lsitSet || ''; sf.lsitSets.value = s.lsitSets || '';
   sf.presets.value = s.presets.map(p => p.join(',')).join('\n');
   $('#ver').textContent = VERSION;
 }
