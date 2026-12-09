@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '0.9.0';
+const VERSION = '0.10.0';
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -16,10 +16,11 @@ const fmt = (n, dec = 0) => Number(n).toLocaleString('de-DE', { minimumFractionD
 const fmtKm = n => fmt(n, n % 1 === 0 ? 0 : (Math.abs(n * 10 % 1) < 1e-9 ? 1 : 2));
 const round2 = n => Math.round(n * 100) / 100;
 const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const fmtSec = n => { n = Math.round(n); return n < 60 ? `${n} s` : `${Math.floor(n / 60)}:${pad(n % 60)} min`; };
 const dayLabel = s => { const d = parseDate(s); return `${WD[d.getDay()]} ${pad(d.getDate())}.${pad(d.getMonth() + 1)}.`; };
 
 /* ---------- Speicher (lokal, sync-fähig) ---------- */
-// Jeder Eintrag: { id, date, time, pullups, pushups, squats, km, note, updatedAt, deleted } (squats = Assisted Pistol Squats, fehlt bei alten Einträgen)
+// Jeder Eintrag: { id, date, time, pullups, pushups, squats, lsit, km, note, updatedAt, deleted } (squats = Assisted Pistol Squats, lsit = L-Sit in Sekunden; fehlen bei alten Einträgen)
 // updatedAt + deleted erlauben später Last-Write-Wins-Sync mit Firebase.
 const KEY = 'sporttracker.v1';
 const DEFAULTS = {
@@ -32,6 +33,8 @@ const DEFAULTS = {
     squatsEvery: 2, // Pistol Squats nur jeden n-ten Tag (1 = täglich)
     squatsRhythmFrom: '2026-12-08', // Anker des n-Tage-Rhythmus (davor täglich): 08., 10., 12. …
     lap: 400,
+    lsitSet: 0, // L-Sit: Sekunden pro Satz (0 = noch offen, kommt nach Max-Test)
+    lsitSets: 0, // L-Sit: Sätze pro Tag (0 = kein Tagessoll)
     squatsPerSet: 6, // Pistol Squats pro Klimmzug-Satz (beide Seiten zusammen), 0 = nicht koppeln
     presets: [[10, 20, 0], [10, 0, 0], [0, 20, 0], [5, 10, 0], [0, 0, 1], [0, 0, 4]],
     updatedAt: 0,
@@ -71,14 +74,14 @@ function persist() {
 }
 const live = () => Object.values(db.entries).filter(e => !e.deleted);
 
-function addEntry({ pullups = 0, pushups = 0, squats = 0, km = 0, date, time, note = '' }) {
+function addEntry({ pullups = 0, pushups = 0, squats = 0, lsit = 0, km = 0, date, time, note = '' }) {
   const now = new Date();
   const e = {
     id: uid(), date: date || isoDate(now), time: time || hhmm(now),
     pullups: Math.max(0, Math.round(+pullups || 0)), pushups: Math.max(0, Math.round(+pushups || 0)),
-    squats: Math.max(0, Math.round(+squats || 0)), km: Math.max(0, round2(+km || 0)), note: (note || '').trim(), updatedAt: Date.now(), deleted: false,
+    squats: Math.max(0, Math.round(+squats || 0)), lsit: Math.max(0, Math.round(+lsit || 0)), km: Math.max(0, round2(+km || 0)), note: (note || '').trim(), updatedAt: Date.now(), deleted: false,
   };
-  if (!e.pullups && !e.pushups && !e.squats && !e.km) return null;
+  if (!e.pullups && !e.pushups && !e.squats && !e.lsit && !e.km) return null;
   db.entries[e.id] = e; persist(); return e;
 }
 function updateEntry(id, patch) { db.entries[id] = { ...db.entries[id], ...patch, updatedAt: Date.now() }; persist(); }
@@ -89,14 +92,15 @@ const EX = [
   { k: 'pullups', name: 'Klimmzüge', short: 'KZ', c: 'var(--pull)', goal: s => s.goals.pullups, f: n => fmt(n) },
   { k: 'pushups', name: 'Liegestütze', short: 'LS', c: 'var(--push)', goal: s => s.goals.pushups, f: n => fmt(n) },
   { k: 'squats', name: 'Pistol Squats', short: 'PS', c: 'var(--squat)', goal: s => s.goals.squats || 0, f: n => fmt(n) },
+  { k: 'lsit', name: 'L-Sit', short: 'L-Sit', c: 'var(--lsit)', goal: s => s.goals.lsit || 0, f: n => fmtSec(n) },
   { k: 'km', name: 'Laufen', short: 'km', c: 'var(--run)', goal: s => s.goals.km, f: n => fmtKm(round2(n)) + ' km' },
 ];
 
 function byDay() {
   const m = {};
   for (const e of live()) {
-    const d = (m[e.date] ||= { pullups: 0, pushups: 0, squats: 0, km: 0, n: 0 });
-    d.pullups += e.pullups; d.pushups += e.pushups; d.squats += e.squats || 0; d.km += e.km; d.n++;
+    const d = (m[e.date] ||= { pullups: 0, pushups: 0, squats: 0, lsit: 0, km: 0, n: 0 });
+    d.pullups += e.pullups; d.pushups += e.pushups; d.squats += e.squats || 0; d.lsit += e.lsit || 0; d.km += e.km; d.n++;
   }
   return m;
 }
@@ -176,6 +180,15 @@ function renderProgress() {
     const p = st.per[x.k], diff = p.total - p.expected;
     if (!p.goal) {
       const q = x.k === 'squats' ? squatPlan(st) : null;
+      if (x.k === 'lsit') {
+        const set = +s.lsitSet || 0, sets = +s.lsitSets || 0, soll = set * sets;
+        return `<div class="card" style="--c:${x.c}">
+      <div class="head"><span class="name">${x.name}</span><span class="nums"><b>${x.f(p.total)}</b> gesamt</span></div>
+      <div class="today-left">${soll ? (p.today >= soll ? `<span class="ok">Heute geschafft</span> · ${x.f(p.today)} gehalten`
+          : `Heute noch <b>${x.f(soll - p.today)}</b> <span class="hint">(Soll ${sets} × ${set} s = ${x.f(soll)}, ${x.f(p.today)} gehalten)</span>`)
+        : `Heute <b>${x.f(p.today)}</b> <span class="hint">· Satzlänge nach Max-Test in „Mehr“ festlegen</span>`}</div>
+    </div>`;
+      }
       return `<div class="card" style="--c:${x.c}">
       <div class="head"><span class="name">${x.name}</span><span class="nums"><b>${x.f(p.total)}</b> gesamt</span></div>
       ${q ? `<div class="today-left">${q.left <= 0 ? `<span class="ok">Heute geschafft</span> · ${fmt(q.today)} gemacht`
@@ -213,11 +226,14 @@ function presetLabel([pu, ps, laps, sq]) {
   return parts.join(' + ') || '—';
 }
 function renderPresets() {
-  const lap = db.settings.lap;
+  const lap = db.settings.lap, ls = +db.settings.lsitSet || 0;
   $('#presets').innerHTML = db.settings.presets.map((p, i) =>
-    `<button type="button" data-i="${i}">${presetLabel(p)}${p[2] ? `<small>${fmtKm(round2(p[2] * lap / 1000))} km</small>` : ''}</button>`).join('');
+    `<button type="button" data-i="${i}">${presetLabel(p)}${p[2] ? `<small>${fmtKm(round2(p[2] * lap / 1000))} km</small>` : ''}</button>`).join('')
+    + (ls ? `<button type="button" data-lsit="${ls}">L-Sit ${ls} s<small>1 Satz</small></button>` : '');
 }
 $('#presets').addEventListener('click', ev => {
+  const l = ev.target.closest('button[data-lsit]');
+  if (l) { const e = addEntry({ lsit: +l.dataset.lsit, date: selectedDay || undefined }); if (e) { navigator.vibrate?.(15); toast(`L-Sit ${e.lsit} s gespeichert`, () => deleteEntry(e.id)); } return; }
   const b = ev.target.closest('button[data-i]'); if (!b) return;
   const [pu, ps, laps, sq] = db.settings.presets[+b.dataset.i];
   const e = addEntry({ pullups: pu, pushups: ps, squats: sq || 0, km: laps * db.settings.lap / 1000, date: selectedDay || undefined });
@@ -229,6 +245,7 @@ function entryText(e) {
   if (e.pullups) p.push(`<b style="color:var(--pull)">${e.pullups}</b> KZ`);
   if (e.pushups) p.push(`<b style="color:var(--push)">${e.pushups}</b> LS`);
   if (e.squats) p.push(`<b style="color:var(--squat)">${e.squats}</b> PS`);
+  if (e.lsit) p.push(`<b style="color:var(--lsit)">${fmtSec(e.lsit)}</b> L-Sit`);
   if (e.km) {
     const laps = e.km * 1000 / db.settings.lap;
     p.push(`<b style="color:var(--run)">${fmtKm(e.km)}</b> km` + (Math.abs(laps - Math.round(laps)) < 1e-6 ? ` <em>(${Math.round(laps)} Rd.)</em>` : ''));
@@ -242,7 +259,7 @@ function renderDay() {
   const isToday = d === todayStr();
   $('#daytitle').innerHTML = isToday ? 'Heute' : `${dayLabel(d)} <button type="button" id="backtoday">zurück zu heute</button>`;
   const list = live().filter(e => e.date === d).sort((a, b) => b.time.localeCompare(a.time) || b.updatedAt - a.updatedAt);
-  const sum = list.reduce((a, e) => (a.pullups += e.pullups, a.pushups += e.pushups, a.squats += e.squats || 0, a.km += e.km, a), { pullups: 0, pushups: 0, squats: 0, km: 0 });
+  const sum = list.reduce((a, e) => (a.pullups += e.pullups, a.pushups += e.pushups, a.squats += e.squats || 0, a.lsit += e.lsit || 0, a.km += e.km, a), { pullups: 0, pushups: 0, squats: 0, lsit: 0, km: 0 });
   $('#daytotals').innerHTML = EX.map(x => `<span class="pill" style="--c:${x.c}"><b>${x.f(sum[x.k])}</b> ${x.k === 'km' ? '' : x.short}</span>`).join('')
     + `<span class="pill">${list.length} ${list.length === 1 ? 'Satz' : 'Sätze'}</span>`;
   $('#daylog').innerHTML = list.length ? list.map(e =>
@@ -279,11 +296,11 @@ form.addEventListener('submit', ev => {
   ev.preventDefault();
   const v = +form.run.value || 0;
   const km = runMode === 'laps' ? v * db.settings.lap / 1000 : v;
-  const e = addEntry({ pullups: form.pullups.value, pushups: form.pushups.value, squats: form.squats.value, km,
+  const e = addEntry({ pullups: form.pullups.value, pushups: form.pushups.value, squats: form.squats.value, lsit: form.lsit.value, km,
     date: form.date.value || selectedDay || undefined, time: form.time.value || undefined, note: form.note.value });
   if (!e) { toast('Erst etwas eintragen 🙂'); return; }
   if (form.date.value && form.date.value !== todayStr()) selectedDay = form.date.value;
-  form.pullups.value = form.pushups.value = form.squats.value = form.run.value = 0; form.note.value = ''; form.time.value = '';
+  form.pullups.value = form.pushups.value = form.squats.value = form.lsit.value = form.run.value = 0; form.note.value = ''; form.time.value = '';
   updateRunHint(); navigator.vibrate?.(15);
   toast('Satz gespeichert', () => deleteEntry(e.id));
 });
@@ -297,7 +314,7 @@ const dlg = $('#edit'), ef = $('#editform');
 let editId = null;
 function openEdit(id) {
   const e = db.entries[id]; if (!e) return; editId = id;
-  ef.pullups.value = e.pullups; ef.pushups.value = e.pushups; ef.squats.value = e.squats || 0; ef.km.value = e.km; ef.note.value = e.note || '';
+  ef.pullups.value = e.pullups; ef.pushups.value = e.pushups; ef.squats.value = e.squats || 0; ef.lsit.value = e.lsit || 0; ef.km.value = e.km; ef.note.value = e.note || '';
   ef.date.value = e.date; ef.time.value = e.time;
   dlg.showModal();
 }
@@ -306,7 +323,7 @@ dlg.addEventListener('close', () => {
   if (dlg.returnValue === 'delete') { const id = editId; deleteEntry(id); toast('Eintrag gelöscht', () => updateEntry(id, { deleted: false })); }
   if (dlg.returnValue === 'save') updateEntry(editId, {
     pullups: Math.max(0, Math.round(+ef.pullups.value || 0)), pushups: Math.max(0, Math.round(+ef.pushups.value || 0)),
-    squats: Math.max(0, Math.round(+ef.squats.value || 0)), km: Math.max(0, round2(+ef.km.value || 0)), note: ef.note.value.trim(), date: ef.date.value || db.entries[editId].date, time: ef.time.value || db.entries[editId].time,
+    squats: Math.max(0, Math.round(+ef.squats.value || 0)), lsit: Math.max(0, Math.round(+ef.lsit.value || 0)), km: Math.max(0, round2(+ef.km.value || 0)), note: ef.note.value.trim(), date: ef.date.value || db.entries[editId].date, time: ef.time.value || db.entries[editId].time,
   });
   editId = null;
 });
@@ -369,9 +386,9 @@ function renderHistory() {
   $('#chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Fortschritt in Prozent">${grid}${ideal}${today}${lines}${axis}</svg>
     <div class="legend">${EX.filter(x => x.goal(s)).map(x => `<span style="--c:${x.c}">${x.name}</span>`).join('')}<span style="--c:transparent;border-bottom:1px dashed var(--muted)">Plan</span></div>`;
 
-  $('#history').innerHTML = `<table><thead><tr><th>Tag</th><th>KZ</th><th>LS</th><th>PS</th><th>km</th><th>Sätze</th></tr></thead><tbody>
-    ${rows.map(d => { const v = st.days[d] || { pullups: 0, pushups: 0, squats: 0, km: 0, n: 0 };
-      return `<tr class="click${d === t ? ' today' : ''}" data-day="${d}"><td>${dayLabel(d)}</td><td>${fmt(v.pullups)}</td><td>${fmt(v.pushups)}</td><td>${fmt(v.squats)}</td><td>${fmtKm(round2(v.km))}</td><td>${v.n}</td></tr>`; }).join('')}
+  $('#history').innerHTML = `<table><thead><tr><th>Tag</th><th>KZ</th><th>LS</th><th>PS</th><th>L-Sit</th><th>km</th><th>Sätze</th></tr></thead><tbody>
+    ${rows.map(d => { const v = st.days[d] || { pullups: 0, pushups: 0, squats: 0, lsit: 0, km: 0, n: 0 };
+      return `<tr class="click${d === t ? ' today' : ''}" data-day="${d}"><td>${dayLabel(d)}</td><td>${fmt(v.pullups)}</td><td>${fmt(v.pushups)}</td><td>${fmt(v.squats)}</td><td>${v.lsit ? fmt(v.lsit) + ' s' : '0'}</td><td>${fmtKm(round2(v.km))}</td><td>${v.n}</td></tr>`; }).join('')}
     </tbody></table><p class="hint">Tipp: Tag antippen, um seine Sätze zu sehen, zu bearbeiten oder nachzutragen.</p>`;
 }
 $('#history').addEventListener('click', ev => {
@@ -389,7 +406,7 @@ const sf = $('#settings');
 function fillSettings() {
   const s = db.settings;
   sf.name.value = s.name; sf.start.value = s.start; sf.end.value = s.end;
-  sf.g_pullups.value = s.goals.pullups; sf.g_pushups.value = s.goals.pushups; sf.g_km.value = s.goals.km; sf.g_squats.value = s.goals.squats || ''; sf.squatsPerSet.value = s.squatsPerSet ?? 6; sf.squatsEvery.value = s.squatsEvery || 1; sf.lap.value = s.lap;
+  sf.g_pullups.value = s.goals.pullups; sf.g_pushups.value = s.goals.pushups; sf.g_km.value = s.goals.km; sf.g_squats.value = s.goals.squats || ''; sf.squatsPerSet.value = s.squatsPerSet ?? 6; sf.squatsEvery.value = s.squatsEvery || 1; sf.lap.value = s.lap; sf.lsitSet.value = s.lsitSet || ''; sf.lsitSets.value = s.lsitSets || '';
   sf.presets.value = s.presets.map(p => p.join(',')).join('\n');
   $('#ver').textContent = VERSION;
 }
@@ -400,9 +417,10 @@ sf.addEventListener('submit', ev => {
     .map(p => p[3] ? p : p.slice(0, 3)).filter(p => p[0] || p[1] || p[2] || p[3]).slice(0, 12);
   if (!sf.start.value || !sf.end.value || sf.end.value < sf.start.value) { toast('Start/Ende prüfen'); return; }
   db.settings = { ...db.settings, name: sf.name.value.trim() || 'Challenge', start: sf.start.value, end: sf.end.value,
-    goals: { pullups: +sf.g_pullups.value || 0, pushups: +sf.g_pushups.value || 0, km: +sf.g_km.value || 0, squats: Math.max(0, Math.round(+sf.g_squats.value || 0)) },
+    goals: { pullups: +sf.g_pullups.value || 0, pushups: +sf.g_pushups.value || 0, km: +sf.g_km.value || 0, squats: Math.max(0, Math.round(+sf.g_squats.value || 0)), lsit: db.settings.goals.lsit || 0 },
     squatsPerSet: Math.max(0, Math.round(+sf.squatsPerSet.value || 0)),
     squatsEvery: Math.max(1, Math.round(+sf.squatsEvery.value || 1)),
+    lsitSet: Math.max(0, Math.round(+sf.lsitSet.value || 0)), lsitSets: Math.max(0, Math.round(+sf.lsitSets.value || 0)),
     lap: Math.max(50, +sf.lap.value || 400), presets: presets.length ? presets : DEFAULTS.settings.presets, updatedAt: Date.now() };
   persist(); fillSettings(); toast('Einstellungen gespeichert');
 });

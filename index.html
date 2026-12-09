@@ -56,6 +56,14 @@
         </div>
       </div>
       <div class="row">
+        <label>L-Sit <small class="hint">(Sekunden, Summe der gehaltenen Zeit)</small></label>
+        <div class="stepper" data-field="lsit">
+          <button type="button" data-d="-5">−5</button><button type="button" data-d="-1">−1</button>
+          <input type="number" inputmode="numeric" min="0" step="1" name="lsit" value="0">
+          <button type="button" data-d="1">+1</button><button type="button" data-d="5">+5</button>
+        </div>
+      </div>
+      <div class="row">
         <label>Laufen
           <span class="seg" id="runmode">
             <button type="button" data-mode="laps" class="on">Runden</button><button type="button" data-mode="km">km</button>
@@ -125,6 +133,11 @@
       </div>
       <label>Pistol Squats jeden … Tag <input name="squatsEvery" type="number" inputmode="numeric" min="1" step="1"></label>
       <p class="hint">Pistol Squats: Tagessoll = Klimmzug-Sätze, die du heute brauchst, × Wdh. pro Satz (beide Seiten zusammen, z. B. 6 = 3 pro Bein). Ein festes Ziel ersetzt die Kopplung. 0 und leer = nur zählen. Bei „jeden 2. Tag“ wird das Ziel nur auf Trainingstage verteilt (ab 10.12.: 10., 12., …), an Pausetagen ist das Soll 0.</p>
+      <div class="row two">
+        <label>L-Sit Sekunden pro Satz <input name="lsitSet" type="number" inputmode="numeric" min="0" step="1" placeholder="nach Max-Test"></label>
+        <label>L-Sit Sätze pro Tag <input name="lsitSets" type="number" inputmode="numeric" min="0" step="1" placeholder="z. B. 5–10"></label>
+      </div>
+      <p class="hint">L-Sit: Satzlänge ≈ 50 % deines Max-Tests. Sobald sie eingetragen ist, gibt es einen Schnell-Button „L-Sit … s“. Mit Sätzen pro Tag zeigt die App ein Tagessoll. Leer = nur zählen.</p>
       <label>Rundenlänge (m) <input name="lap" type="number" inputmode="numeric" min="50" step="1"></label>
 
       <h2>Schnell-Buttons</h2>
@@ -226,6 +239,9 @@
     <div class="row two">
       <label>Laufen km <input name="km" type="number" inputmode="decimal" min="0" step="any"></label>
       <label>Pistol Squats <input name="squats" type="number" inputmode="numeric" min="0"></label>
+    </div>
+    <div class="row">
+      <label>L-Sit Sekunden <input name="lsit" type="number" inputmode="numeric" min="0"></label>
     </div>
     <div class="row">
       <label>Notiz <input name="note" type="text" maxlength="140"></label>
