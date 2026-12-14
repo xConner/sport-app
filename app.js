@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '0.10.1';
+const VERSION = '0.11';
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -71,6 +71,18 @@ if ((db.settings.migr || 0) < 2) {
 if ((db.settings.migr || 0) < 3) {
   const s = db.settings;
   db.settings = { ...s, migr: 3, squatsPerSet: 0, goals: { ...s.goals, squats: 0 }, updatedAt: Date.now() };
+  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {}
+}
+// Einmalig (v0.11): Schnellbutton „1 km“ (= 1000 m / Rundenlänge, bei 400 m also 2,5 Runden) hinter den Lauf-Buttons
+if ((db.settings.migr || 0) < 4) {
+  const s = db.settings, laps = round2(1000 / (s.lap || 400));
+  const has = s.presets.some(p => !p[0] && !p[1] && Math.abs((p[2] || 0) - laps) < 1e-6);
+  let presets = s.presets;
+  if (!has) {
+    let at = -1; presets.forEach((p, i) => { if (p[2] && !p[0] && !p[1]) at = i; });
+    presets = [...presets]; presets.splice(at + 1 || presets.length, 0, [0, 0, laps]);
+  }
+  db.settings = { ...s, migr: 4, presets, updatedAt: Date.now() };
   try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {}
 }
 function persist() {
@@ -178,11 +190,13 @@ function squatPlan(st) {
 /* ---------- UI: Heute ---------- */
 let selectedDay = null; // null = heute
 let runMode = 'laps';
+let extraOpen = false; // Aufklapper „Weitere Übungen“ auf der Übersicht
+const MAIN_EX = ['pullups', 'pushups', 'km'];
 
 function renderProgress() {
   const st = stats(), s = db.settings;
   $('#challengename').textContent = s.name;
-  $('#progress').innerHTML = EX.map(x => {
+  const card = x => {
     const p = st.per[x.k], diff = p.total - p.expected;
     if (!p.goal) {
       const q = x.k === 'squats' ? squatPlan(st) : null;
@@ -220,7 +234,13 @@ function renderProgress() {
         : p.todayLeft <= 0 ? `<span class="ok">Heute geschafft</span> · ${ceil(p.today)} gemacht`
         : `Heute noch <b>${ceil(p.todayLeft)}</b> <span class="hint">(Soll ${ceil(p.perDayFromToday)}, ${ceil(p.today)} gemacht)</span>`}</div>
     </div>`;
-  }).join('');
+  };
+  // Hauptübungen immer; L-Sit/Pistol Squats nur, wenn heute schon etwas eingetragen ist, sonst eingeklappt
+  const shown = EX.filter(x => MAIN_EX.includes(x.k) || st.per[x.k].today > 0), hidden = EX.filter(x => !shown.includes(x));
+  $('#progress').innerHTML = shown.map(card).join('')
+    + (hidden.length ? `<details class="more-ex"${extraOpen ? ' open' : ''}><summary>Weitere Übungen (${hidden.map(x => x.name).join(', ')})</summary>
+      <div class="cards">${hidden.map(card).join('')}</div></details>` : '');
+  const d = $('#progress .more-ex'); if (d) d.addEventListener('toggle', () => { extraOpen = d.open; });
 }
 
 function presetLabel([pu, ps, laps, sq]) {
@@ -228,13 +248,16 @@ function presetLabel([pu, ps, laps, sq]) {
   if (pu) parts.push(`${pu} KZ`);
   if (ps) parts.push(`${ps} LS`);
   if (sq) parts.push(`${sq} PS`);
-  if (laps) parts.push(`${laps} ${laps === 1 ? 'Runde' : 'Runden'}`);
+  if (laps) {
+    const m = laps * db.settings.lap;
+    parts.push(!pu && !ps && !sq && Math.abs(m % 1000) < 1e-6 ? `${fmtKm(m / 1000)} km` : `${fmt(laps, laps % 1 ? 1 : 0)} ${laps === 1 ? 'Runde' : 'Runden'}`);
+  }
   return parts.join(' + ') || '—';
 }
 function renderPresets() {
   const lap = db.settings.lap, ls = +db.settings.lsitSet || 0;
   $('#presets').innerHTML = db.settings.presets.map((p, i) =>
-    `<button type="button" data-i="${i}">${presetLabel(p)}${p[2] ? `<small>${fmtKm(round2(p[2] * lap / 1000))} km</small>` : ''}</button>`).join('')
+    `<button type="button" data-i="${i}">${presetLabel(p)}${p[2] ? `<small>${presetLabel(p).endsWith(' km') ? `${fmt(p[2], p[2] % 1 ? 1 : 0)} Runden` : `${fmtKm(round2(p[2] * lap / 1000))} km`}</small>` : ''}</button>`).join('')
     + (ls ? `<button type="button" data-lsit="${ls}">L-Sit ${ls} s<small>1 Satz</small></button>` : '');
 }
 $('#presets').addEventListener('click', ev => {
@@ -281,7 +304,7 @@ document.addEventListener('click', ev => {
 const form = $('#custom');
 $$('.stepper', form).forEach(st => st.addEventListener('click', ev => {
   const b = ev.target.closest('button[data-d]'); if (!b) return;
-  const inp = $('input', st), step = +b.dataset.d * (st.dataset.field === 'run' && runMode === 'km' ? 0.4 : 1);
+  const inp = $('input', st), step = +b.dataset.d; // ±1 in der gewählten Einheit (Runde bzw. km)
   inp.value = Math.max(0, round2((+inp.value || 0) + step));
   updateRunHint();
 }));
