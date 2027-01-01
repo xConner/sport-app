@@ -24,6 +24,7 @@
   <section id="view-today" class="view active">
     <h2 id="challengename">Challenge</h2>
     <div id="progress" class="cards"></div>
+    <div id="garmin" class="yazio" hidden></div>
     <div id="yazio" class="yazio" hidden></div>
 
     <h2>Schnell eintragen</h2>
@@ -101,6 +102,11 @@
   <section id="view-history" class="view">
     <div id="chart" class="chart"></div>
     <div id="history"></div>
+  </section>
+
+  <!-- GARMIN -->
+  <section id="view-garmin" class="view">
+    <div id="garminview"></div>
   </section>
 
   <!-- MENSA -->
@@ -197,6 +203,17 @@
       </div>
     </div>
 
+    <h2 id="garminhead">Garmin</h2>
+    <div class="custom">
+      <p class="hint" id="garminstatus"></p>
+      <form id="garminform" class="row" hidden autocomplete="off">
+        <p class="hint">1. <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noopener">Schlüssel bei Garmin erstellen</a> (kostenlos, Laufzeit am besten 1 Jahr). Garmin zeigt ihn nur einmal.<br>2. Kopieren und hier einfügen.</p>
+        <input name="key" type="password" placeholder="Garmin-Schlüssel" aria-label="Garmin-Schlüssel" required autocomplete="off">
+        <button type="submit" class="primary">Mit Garmin verbinden</button>
+      </form>
+      <div id="garminconn" hidden><button type="button" id="garminout">Garmin trennen</button></div>
+    </div>
+
     <h2>Yazio</h2>
     <div class="custom">
       <p class="hint" id="yaziostatus"></p>
@@ -223,6 +240,7 @@
   <button data-view="today" class="on"><span>●</span>Heute</button>
   <button data-view="plan"><span>◎</span>Plan</button>
   <button data-view="history"><span>▤</span>Verlauf</button>
+  <button data-view="garmin"><span>⌚</span>Garmin</button>
   <button data-view="mensa"><span>🍽</span>Mensa</button>
   <button data-view="settings"><span>⚙</span>Mehr</button>
 </nav>
@@ -262,6 +280,8 @@
 <script src="mensa.js"></script>
 <script src="yazio-config.js"></script>
 <script src="yazio.js"></script>
+<script src="garmin-config.js"></script>
+<script src="garmin.js"></script>
 <script type="module" src="sync.js"></script>
 </body>
 </html>

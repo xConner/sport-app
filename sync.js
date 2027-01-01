@@ -74,8 +74,26 @@ async function start() {
     unsub.push(F.onSnapshot(F.doc(fs, 'users', u.uid, 'meta', 'settings'), d => {
       if (d.exists()) Store.mergeRemote({ settings: settingsIn(d.data()) });
     }, () => {}));
+    for (const m of Object.keys(garminAt)) delete garminAt[m];
+    unsub.push(F.onSnapshot(F.collection(fs, 'users', u.uid, 'garmin'), snap => {
+      for (const d of snap.docs) garminAt[d.id] = Math.max(garminAt[d.id] || 0, d.data().at || 0);
+      window.GarminStore?.mergeRemote(snap.docs.map(d => [d.id, d.data()]));
+      if (!snap.metadata.fromCache) pushGarmin();
+    }, e => console.warn('garmin sync', e)));
   });
 
+  // Garmin-Werte: ein Dokument pro Monat, nur hochladen, was neuer ist als der Stand in der Cloud
+  const garminAt = {};
+  async function pushGarmin() {
+    const G = window.GarminStore; if (!user || !G) return;
+    for (const [m, v] of Object.entries(G.months)) {
+      if ((v.at || 0) <= (garminAt[m] || 0)) continue;
+      garminAt[m] = v.at;
+      await F.setDoc(F.doc(fs, 'users', user.uid, 'garmin', m), v).catch(e => { delete garminAt[m]; console.warn('garmin push', e); });
+    }
+  }
+
+  addEventListener('garmin-changed', () => pushGarmin());
   addEventListener('data-changed', () => push());
   addEventListener('online', () => push());
 

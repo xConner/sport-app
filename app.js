@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '0.11';
+const VERSION = '0.12';
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -589,6 +589,12 @@ window.SportStore = {
     try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {}
   },
   toast: (...a) => toast(...a),
+  // Lauf mit fester id eintragen (Garmin), damit derselbe Lauf nie doppelt zählt
+  addRun({ id, date, time, km, note }) {
+    db.entries[id] = { id, date, time, pullups: 0, pushups: 0, squats: 0, lsit: 0, km: round2(km), note, updatedAt: Date.now(), deleted: false };
+    persist(); return id;
+  },
+  removeEntry: id => deleteEntry(id),
 };
 
 /* ---------- Start ---------- */
