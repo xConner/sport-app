@@ -29,6 +29,7 @@ async function start() {
   const fs = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) });
 
   let user = null, unsub = [], pushing = false, again = false;
+  let settingsSeen = false; // Einstellungen erst hochladen, wenn der Cloud-Stand bekannt ist (sonst überschreibt ein altes Gerät neuere)
 
   const show = () => {
     $('#login').hidden = !!user; $('#loggedin').hidden = !user;
@@ -42,7 +43,7 @@ async function start() {
     try {
       do {
         again = false;
-        const { entries, settings } = Store.pending();
+        const { entries, settings: pend } = Store.pending(), settings = settingsSeen ? pend : null;
         if (!entries.length && !settings) break;
         status(`Synchronisiere ${entries.length} Änderung(en) …`);
         for (let i = 0; i < entries.length || (i === 0 && settings); i += 400) {
@@ -64,15 +65,16 @@ async function start() {
 
   A.onAuthStateChanged(auth, u => {
     unsub.forEach(f => f()); unsub = [];
-    user = u; show();
+    user = u; settingsSeen = false; show();
     if (!u) return;
     status('Angemeldet, lade Daten …');
     unsub.push(F.onSnapshot(F.collection(fs, 'users', u.uid, 'entries'), snap => {
       Store.mergeRemote({ entries: snap.docChanges().map(c => c.doc.data()) });
       push();
     }, e => status('Sync-Fehler: ' + e.message)));
-    unsub.push(F.onSnapshot(F.doc(fs, 'users', u.uid, 'meta', 'settings'), d => {
-      if (d.exists()) Store.mergeRemote({ settings: settingsIn(d.data()) });
+    unsub.push(F.onSnapshot(F.doc(fs, 'users', u.uid, 'meta', 'settings'), { includeMetadataChanges: true }, d => {
+      if (d.exists() && !d.metadata.hasPendingWrites) Store.mergeRemote({ settings: settingsIn(d.data()) });
+      if (!d.metadata.fromCache && !settingsSeen) { settingsSeen = true; push(); }
     }, () => {}));
     for (const m of Object.keys(garminAt)) delete garminAt[m];
     unsub.push(F.onSnapshot(F.collection(fs, 'users', u.uid, 'garmin'), snap => {

@@ -23,6 +23,7 @@
   <!-- HEUTE -->
   <section id="view-today" class="view active">
     <h2 id="challengename">Challenge</h2>
+    <div id="nextbox" class="custom" hidden></div>
     <div id="progress" class="cards"></div>
     <div id="garmin" class="yazio" hidden></div>
     <div id="yazio" class="yazio" hidden></div>
@@ -33,7 +34,7 @@
     <h2>Eigener Satz</h2>
     <form id="custom" class="custom" autocomplete="off">
       <div class="row">
-        <label>Klimmzüge</label>
+        <label>Klimmzüge <small class="hint" data-kg></small></label>
         <div class="stepper" data-field="pullups">
           <button type="button" data-d="-5">−5</button><button type="button" data-d="-1">−1</button>
           <input type="number" inputmode="numeric" min="0" step="1" name="pullups" value="0">
@@ -41,7 +42,7 @@
         </div>
       </div>
       <div class="row">
-        <label>Liegestütze</label>
+        <label>Liegestütze <small class="hint" data-kg></small></label>
         <div class="stepper" data-field="pushups">
           <button type="button" data-d="-5">−5</button><button type="button" data-d="-1">−1</button>
           <input type="number" inputmode="numeric" min="0" step="1" name="pushups" value="0">
@@ -100,6 +101,8 @@
 
   <!-- VERLAUF -->
   <section id="view-history" class="view">
+    <div class="seg histsel" id="histsel" hidden></div>
+    <div id="histsum" class="cards"></div>
     <div id="chart" class="chart"></div>
     <div id="history"></div>
   </section>
@@ -133,6 +136,7 @@
         <label>Liegestütze <input name="g_pushups" type="number" inputmode="numeric" min="0"></label>
         <label>Laufen km <input name="g_km" type="number" inputmode="decimal" min="0" step="any"></label>
       </div>
+      <label>Zusatzgewicht Klimmzüge und Liegestütze (kg) <input name="kg" type="number" inputmode="decimal" min="0" step="any" placeholder="ohne"></label>
       <div class="row two">
         <label>Pistol Squats pro Klimmzug-Satz <input name="squatsPerSet" type="number" inputmode="numeric" min="0" step="1"></label>
         <label>oder festes Ziel Pistol Squats <input name="g_squats" type="number" inputmode="numeric" min="0" placeholder="kein festes Ziel"></label>
