@@ -202,3 +202,9 @@ dialog h3 { margin: 0; }
 .ownitem .amt { display: grid; grid-template-columns: 84px 1fr 52px; gap: 8px; align-items: center; }
 .ownitem .hint { margin: 0; }
 .ownitem [data-add] { padding: 8px 0; font-size: 20px; font-weight: 700; line-height: 1.2; background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.fold { display: flex; justify-content: space-between; }
+.gobar { margin-top: 10px; }
+.scan { width: min(480px, calc(100% - 24px)); border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--text); padding: 14px; }
+.scan::backdrop { background: rgba(0,0,0,.6); }
+.scan video { width: 100%; max-height: 50vh; object-fit: cover; border-radius: 12px; background: #000; display: block; }
+.scan .amt { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 8px; }

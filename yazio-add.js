@@ -80,7 +80,7 @@ window.FoodText = (() => {
   const nowMeal = () => { const h = new Date().getHours() + new Date().getMinutes() / 60; return h < 11 ? 'breakfast' : h < 15 ? 'lunch' : h < 17.5 ? 'snack' : 'dinner'; };
   const uuid = () => crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
 
-  let rows = null, meal = null, busy = false, tab = 'often', more = false;
+  let rows = null, meal = null, busy = false, tab = 'often', more = false, open = false;
 
   /* ---------- Eigene Produkte aus dem Yazio-Tagebuch (letzte 30 Tage, nur auf diesem Gerät) ---------- */
   const HKEY = 'sporttracker.yazio.history', DAYS = 30;
@@ -162,6 +162,7 @@ window.FoodText = (() => {
 
   async function choose(r, i) {
     r.sel = i; r.servings = []; const p = prod(r); if (!p) return;
+    if (p.off) { r.servings = p.servings; amount(r, p); return; }
     const seq = r.seq = (r.seq || 0) + 1;
     try { const d = await Y.api('/products/' + encodeURIComponent(p.product_id)); if (r.seq !== seq) return; r.servings = (d.servings || []).filter(s => s.amount > 0); } catch (e) { if (r.seq !== seq) return; console.warn('yazio', e); }
     amount(r, p);
@@ -207,10 +208,82 @@ window.FoodText = (() => {
     busy = false; render();
   }
 
+  /* ---------- Strichcode: Kamera (BarcodeDetector, in Chrome auf Android eingebaut) oder Nummer eintippen ---------- */
+  const eanOk = c => /^(\d{8}|\d{12,13})$/.test(c) && [...c].reverse().reduce((a, d, i) => a + d * (i % 2 ? 3 : 1), 0) % 10 === 0;
+  let dlg = null, stream = null, scanRun = 0;
+  function stopScan() { scanRun++; stream?.getTracks().forEach(t => t.stop()); stream = null; if (dlg) dlg.querySelector('video').srcObject = null; }
+  async function scan() {
+    if (!dlg) {
+      dlg = document.createElement('dialog'); dlg.className = 'scan';
+      dlg.innerHTML = `<video playsinline muted></video><p class="hint" data-msg></p>
+        <form class="amt"><input type="text" inputmode="numeric" placeholder="oder Nummer eintippen" aria-label="Strichcode-Nummer"><button type="submit">Suchen</button></form>
+        <button type="button" class="wide" data-close autofocus>Abbrechen</button>`;
+      document.body.append(dlg);
+      dlg.addEventListener('close', stopScan);
+      dlg.querySelector('[data-close]').addEventListener('click', () => dlg.close());
+      dlg.querySelector('form').addEventListener('submit', ev => { ev.preventDefault(); const c = dlg.querySelector('input').value.replace(/\D/g, ''); if (eanOk(c)) { dlg.close(); lookup(c); } else dlg.querySelector('[data-msg]').textContent = 'Die Nummer stimmt nicht, bitte prüfen.'; });
+    }
+    const msg = dlg.querySelector('[data-msg]'), video = dlg.querySelector('video'), run = ++scanRun;
+    dlg.querySelector('input').value = ''; video.hidden = true; msg.textContent = 'Kamera startet …'; dlg.showModal();
+    try {
+      const want = ['ean_13', 'ean_8', 'upc_a'], have = 'BarcodeDetector' in window ? await BarcodeDetector.getSupportedFormats() : [];
+      const formats = want.filter(f => have.includes(f));
+      if (!formats.length) { msg.textContent = 'Dieser Browser kann keine Strichcodes lesen. Am Handy geht es mit Chrome. Du kannst die Nummer unter dem Strichcode eintippen.'; return; }
+      const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } });
+      if (run !== scanRun) { st.getTracks().forEach(t => t.stop()); return; }
+      stream = st; video.srcObject = st; video.hidden = false; await video.play();
+      msg.textContent = 'Halte den Strichcode ins Bild.';
+      const det = new BarcodeDetector({ formats }); let last = '';
+      while (run === scanRun) {
+        const c = (await det.detect(video).catch(() => [])).map(x => x.rawValue).find(eanOk);
+        if (run !== scanRun) return;
+        // zweimal derselbe Code, damit kein Lesefehler durchrutscht
+        if (c && c === last) { navigator.vibrate?.(30); dlg.close(); lookup(c); return; }
+        if (c) last = c;
+        await new Promise(r => setTimeout(r, 120));
+      }
+    } catch (e) {
+      if (run !== scanRun) return;
+      console.warn('scan', e); stopScan(); video.hidden = true;
+      msg.textContent = e.name === 'NotAllowedError' ? 'Die Kamera ist für diese Seite nicht erlaubt. Erlaube sie in den Browser-Einstellungen oder tippe die Nummer ein.' : 'Die Kamera lässt sich nicht öffnen. Du kannst die Nummer eintippen.';
+    }
+  }
+  // Nicht bei Yazio: freie Datenbank Open Food Facts (bekommt nur die Nummer); wird als Eintrag mit Nährwerten gespeichert
+  async function openFood(ean) {
+    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${ean}.json?fields=product_name,product_name_de,brands,nutriments,serving_quantity,product_quantity_unit`);
+    if (!r.ok) return null;
+    const p = (await r.json()).product, n = p?.nutriments || {}, name = p?.product_name_de || p?.product_name, k = +n['energy-kcal_100g'];
+    if (!name || !(k >= 0)) return null;
+    const per = x => (+x || 0) / 100, sq = +p.serving_quantity;
+    return { off: true, product_id: 'off:' + ean, name, producer: (p.brands || '').split(',')[0], base_unit: p.product_quantity_unit === 'ml' ? 'ml' : 'g', servings: sq > 0 ? [{ serving: 'portion', amount: sq }] : [],
+      nutrients: { 'energy.energy': k / 100, 'nutrient.protein': per(n.proteins_100g), 'nutrient.carb': per(n.carbohydrates_100g), 'nutrient.fat': per(n.fat_100g) } };
+  }
+  async function lookup(code) {
+    if (busy) return;
+    const ean = code.length === 12 ? '0' + code : code;
+    busy = true; render(); toast('Produkt wird gesucht …');
+    try {
+      const list = await Y.api('/products/search?' + new URLSearchParams({ query: ean, sex: 'male', countries: 'DE', locales: 'de_DE' }));
+      let res = (Array.isArray(list) ? list : []).filter(p => p.product_id && p.nutrients).slice(0, 8);
+      const l = learned()[ean];
+      if (l?.p) res = [l.p, ...res.filter(p => p.product_id !== l.p.product_id)];
+      if (!res.length) { const o = await openFood(ean).catch(() => null); if (o) res = [o]; }
+      if (!res.length) toast('Dieser Strichcode ist nicht bekannt. Such das Produkt bitte über den Namen.');
+      else {
+        const r = { q: res[0].name, ean, n: null, unit: null, kcal: null, id: uuid(), results: res, servings: [], sel: 0, serv: null, qty: 0, est: false, tapped: true };
+        await choose(r, 0); rows = [...(rows || []), r]; toast('Gefunden, bitte Menge prüfen');
+      }
+    } catch (e) { toast('Suche fehlgeschlagen: ' + e.message); }
+    busy = false; render();
+    if (rows?.length) box.querySelector('.food:last-of-type')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
   function remember() {
     const l = learned();
     for (const r of rows) {
-      const p = prod(r); if (!p || r.tapped) continue;
+      const p = prod(r); if (!p || p.off) continue;
+      if (r.ean) { l[r.ean] = { id: p.product_id, p, x: true, each: 0, t: Date.now() }; continue; }
+      if (r.tapped) continue;
       // Stückgewicht nur merken, wenn ohne Einheit eingegeben ("2 Laugenstangen")
       l[key(r.q)] = { id: p.product_id, p, x: !!r.picked || (l[key(r.q)]?.x && l[key(r.q)].id === p.product_id), each: !r.unit ? grams(r) / (r.n ?? 1) : l[key(r.q)]?.id === p.product_id ? l[key(r.q)].each : 0, t: Date.now() };
     }
@@ -224,14 +297,15 @@ window.FoodText = (() => {
     const body = { products: [], simple_products: [], recipe_portions: [] };
     for (const r of rows) {
       const p = prod(r), base = { id: r.id, date, daytime: meal };
-      if (p) body.products.push({ ...base, product_id: p.product_id, amount: r1(grams(r)), serving: r.serv ? r.serv.serving : null, serving_quantity: r.serv ? r.qty : null });
+      if (p?.off) { const n = {}; for (const k in p.nutrients) n[k] = r1(p.nutrients[k] * grams(r)); body.simple_products.push({ ...base, name: `${p.name} (${r1(grams(r))} ${p.base_unit})`, nutrients: n }); }
+      else if (p) body.products.push({ ...base, product_id: p.product_id, amount: r1(grams(r)), serving: r.serv ? r.serv.serving : null, serving_quantity: r.serv ? r.qty : null });
       else body.simple_products.push({ ...base, name: r.q, nutrients: { 'energy.energy': r.kcal } });
     }
     busy = true; render();
     try {
       await Y.send('POST', '/user/consumed-items', body);
       const ids = rows.map(r => r.id), sum = rows.reduce((a, r) => a + kcal(r), 0);
-      remember(); rows = null; meal = null; $('textarea').value = '';
+      remember(); rows = null; meal = null; open = false; $('textarea').value = '';
       toast(`${fmt(sum)} kcal in Yazio eingetragen`, async () => {
         try { await Y.send('DELETE', '/user/consumed-items', ids); toast('In Yazio wieder gelöscht'); } catch (e) { toast('Löschen fehlgeschlagen, bitte in Yazio prüfen'); }
         Y.refresh(); loadHistory(true);
@@ -246,7 +320,7 @@ window.FoodText = (() => {
     const opt = (x, j) => `<option value="${j}" ${j === r.sel ? 'selected' : ''}>${esc(x.name)}${x.producer ? ' · ' + esc(x.producer) : ''} (${fmt((x.nutrients['energy.energy'] || 0) * 100)} kcal/100 ${esc(x.base_unit || 'g')})</option>`;
     const all = r.results.map(opt), opts = r.mine ? `<optgroup label="Schon eingetragen">${all.slice(0, r.mine).join('')}</optgroup><optgroup label="Yazio-Suche">${all.slice(r.mine).join('')}</optgroup>` : all.join('');
     return `<div class="food" data-i="${i}">
-      <div class="top2"><span class="n">${esc(r.q)}</span><span class="p" data-kcal>${fmt(kcal(r))} kcal</span><button type="button" data-del aria-label="${esc(r.q)} entfernen">✕</button></div>
+      <div class="top2"><span class="n">${esc(r.ean && p ? p.name : r.q)}</span><span class="p" data-kcal>${fmt(kcal(r))} kcal</span><button type="button" data-del aria-label="${esc(r.q)} entfernen">✕</button></div>
       ${r.results.length ? `<select data-prod aria-label="Produkt für ${esc(r.q)}">${opts}<option value="-1" ${r.sel < 0 ? 'selected' : ''}>Nur kcal eintragen</option></select>` : r.kcal ? '' : '<p class="hint">In Yazio nicht gefunden. Trag die kcal selbst ein oder ändere oben den Text.</p>'}
       ${p ? `<div class="amt"><input type="number" inputmode="decimal" min="0" step="any" data-qty value="${r.qty}" aria-label="Menge">
         <select data-serv aria-label="Einheit">${servOpts(r, unit)}</select></div>
@@ -281,9 +355,9 @@ window.FoodText = (() => {
     if (el.hidden) return;
     if (!items.length) { el.innerHTML = '<p class="hint">Deine letzten Einträge werden geladen …</p>'; return; }
     const q = typed().item?.q, hits = q ? ownMatch(q, true) : [];
-    const list = hits.length ? hits : tab === 'often' ? often(items) : [...items].sort((a, b) => a.t < b.t ? 1 : -1), max = more ? 40 : 6;
+    const list = hits.length ? hits : !open ? [] : tab === 'often' ? often(items) : [...items].sort((a, b) => a.t < b.t ? 1 : -1), max = more ? 40 : 6;
     el.innerHTML = (hits.length ? '<p class="hint">Schon eingetragen, Menge anpassen und mit + übernehmen:</p>'
-      : `<div class="seg meals"><button type="button" data-tab="often" class="${tab === 'often' ? 'on' : ''}">Oft</button><button type="button" data-tab="recent" class="${tab === 'recent' ? 'on' : ''}">Zuletzt</button></div>`)
+      : `<button type="button" class="wide fold" data-fold aria-expanded="${open}"><span>Schon eingetragen: oft & zuletzt</span><span>${open ? '▴' : '▾'}</span></button>${open ? `<div class="seg meals"><button type="button" data-tab="often" class="${tab === 'often' ? 'on' : ''}">Oft</button><button type="button" data-tab="recent" class="${tab === 'recent' ? 'on' : ''}">Zuletzt</button></div>` : ''}`)
       + list.slice(0, max).map(ownHtml).join('')
       + (list.length > 6 ? `<button type="button" class="wide" data-more>${more ? 'Weniger' : 'Mehr anzeigen'}</button>` : '');
   }
@@ -321,6 +395,8 @@ window.FoodText = (() => {
   box.addEventListener('click', ev => {
     const t = ev.target.closest('button'); if (!t || busy) return;
     if ('add' in t.dataset) tap(t.closest('.ownitem').dataset.ownId);
+    else if ('fold' in t.dataset) { open = !open; more = false; renderOwn(); }
+    else if ('scan' in t.dataset) scan();
     else if (t.dataset.tab) { tab = t.dataset.tab; renderOwn(); }
     else if ('more' in t.dataset) { more = !more; renderOwn(); }
     else if (t.dataset.meal) { meal = t.dataset.meal; render(); }
