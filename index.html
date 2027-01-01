@@ -232,6 +232,16 @@
       </div>
     </div>
 
+    <h2 id="uhrhead">Challenge auf der Uhr</h2>
+    <div class="custom">
+      <p class="hint" id="uhrstatus"></p>
+      <form id="uhrform" class="row" hidden autocomplete="off">
+        <input name="key" type="text" placeholder="Code von der Uhr" aria-label="Code von der Uhr" required maxlength="24" autocapitalize="characters" spellcheck="false">
+        <button type="submit" class="primary">Uhr verbinden</button>
+      </form>
+      <div id="uhrconn" hidden><button type="button" id="uhrout" class="wide">Uhr trennen</button></div>
+    </div>
+
     <h2>Yazio</h2>
     <div class="custom">
       <p class="hint" id="yaziostatus"></p>
@@ -304,6 +314,7 @@
 <script src="yazio-add.js"></script>
 <script src="garmin-config.js"></script>
 <script src="garmin.js"></script>
+<script src="uhr.js"></script>
 <script type="module" src="sync.js"></script>
 </body>
 </html>

@@ -70,23 +70,37 @@ async function start() {
     user = u; settingsSeen = entriesSeen = false; show();
     Store.setCloudReady(!u);
     if (window.GarminStore) window.GarminStore.saveKey = null;
+    watchKey = null; window.WatchLink?.set(null, null);
     if (!u) return;
     status('Angemeldet, lade Daten …');
     unsub.push(F.onSnapshot(F.collection(fs, 'users', u.uid, 'entries'), { includeMetadataChanges: true }, snap => {
       Store.mergeRemote({ entries: snap.docChanges().map(c => c.doc.data()) });
-      if (!entriesSeen && !snap.metadata.fromCache) { entriesSeen = true; Store.setCloudReady(true); }
+      if (!entriesSeen && !snap.metadata.fromCache) { entriesSeen = true; Store.setCloudReady(true); pushWatch(); }
       if (!entriesSeen && !navigator.onLine) status('Offline – deine Einträge sind gespeichert und werden später synchronisiert.');
       push();
     }, e => status('Sync-Fehler: ' + e.message)));
     unsub.push(F.onSnapshot(F.doc(fs, 'users', u.uid, 'meta', 'settings'), { includeMetadataChanges: true }, d => {
       if (d.exists() && !d.metadata.hasPendingWrites) Store.mergeRemote({ settings: settingsIn(d.data()) });
-      if (!d.metadata.fromCache && !settingsSeen) { settingsSeen = true; push(); }
+      if (!d.metadata.fromCache && !settingsSeen) { settingsSeen = true; push(); pushWatch(); }
     }, () => {}));
     const keyDoc = F.doc(fs, 'users', u.uid, 'meta', 'garmin');
     if (window.GarminStore) window.GarminStore.saveKey = key => key ? F.setDoc(keyDoc, { key, updatedAt: Date.now() }) : F.deleteDoc(keyDoc);
     unsub.push(F.onSnapshot(keyDoc, { includeMetadataChanges: true }, d => {
       if (!d.metadata.fromCache && !d.metadata.hasPendingWrites) window.GarminStore?.cloudKey(d.exists() ? d.data().key : null);
     }, e => console.warn('garmin key', e)));
+    // Uhr: watch/{Code} enthält den Stand für die Uhr. Der Code steht im Konto, damit jedes Gerät ihn aktuell hält.
+    const watchDoc = F.doc(fs, 'users', u.uid, 'meta', 'watch');
+    const link = async key => {
+      const old = watchKey, b = F.writeBatch(fs);
+      if (key) { b.set(F.doc(fs, 'watch', key), { uid: u.uid, ...Store.watchState(key) }); b.set(watchDoc, { key, updatedAt: Date.now() }); } else b.delete(watchDoc);
+      if (old && old !== key) b.delete(F.doc(fs, 'watch', old));
+      await b.commit();
+    };
+    unsub.push(F.onSnapshot(watchDoc, { includeMetadataChanges: true }, d => {
+      if (d.metadata.hasPendingWrites || (d.metadata.fromCache && !d.exists())) return;
+      watchKey = d.exists() ? d.data().key : null; watchSent = '';
+      window.WatchLink?.set(watchKey, link); pushWatch();
+    }, e => console.warn('watch', e)));
     for (const m of Object.keys(garminAt)) delete garminAt[m];
     unsub.push(F.onSnapshot(F.collection(fs, 'users', u.uid, 'garmin'), snap => {
       for (const d of snap.docs) garminAt[d.id] = Math.max(garminAt[d.id] || 0, d.data().at || 0);
@@ -106,9 +120,23 @@ async function start() {
     }
   }
 
+  // Stand für die Uhr: erst wenn Einträge und Ziele aus der Cloud da sind, sonst sähe die Uhr alte Werte
+  let watchKey = null, watchSent = '', watchTimer;
+  function pushWatch() {
+    clearTimeout(watchTimer);
+    watchTimer = setTimeout(async () => {
+      if (!user || !watchKey || !entriesSeen || !settingsSeen || !navigator.onLine) return;
+      const state = Store.watchState(watchKey), json = JSON.stringify(state);
+      if (json === watchSent) return;
+      watchSent = json;
+      await F.setDoc(F.doc(fs, 'watch', watchKey), { uid: user.uid, ...state }).catch(e => { watchSent = ''; console.warn('watch push', e); });
+    }, 800);
+  }
+
   addEventListener('garmin-changed', () => pushGarmin());
-  addEventListener('data-changed', () => push());
-  addEventListener('online', () => push());
+  addEventListener('data-changed', () => { push(); pushWatch(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pushWatch(); });
+  addEventListener('online', () => { push(); pushWatch(); });
 
   $('#google').addEventListener('click', async () => {
     const p = new A.GoogleAuthProvider();
