@@ -194,7 +194,11 @@ dialog h3 { margin: 0; }
 .food .amt { display: grid; grid-template-columns: 110px 1fr; gap: 8px; align-items: center; }
 .food .hint { margin: 0; }
 #yazioadd [data-save] { margin-top: 12px; }
-.ownitem { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; margin-top: 6px; padding: 10px 12px; text-align: left; font-weight: 500; }
-.ownitem span { overflow-wrap: anywhere; }
-.ownitem small { color: var(--muted); font-weight: 400; }
-.ownitem > small { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ownitem { border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin-top: 8px; display: grid; gap: 8px; }
+.ownitem .top2 { display: flex; align-items: baseline; gap: 10px; }
+.ownitem .n { flex: 1; font-weight: 600; overflow-wrap: anywhere; color: var(--text); }
+.ownitem .n small { color: var(--muted); font-weight: 400; }
+.ownitem .p { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ownitem .amt { display: grid; grid-template-columns: 84px 1fr 52px; gap: 8px; align-items: center; }
+.ownitem .hint { margin: 0; }
+.ownitem [data-add] { padding: 8px 0; font-size: 20px; font-weight: 700; line-height: 1.2; background: var(--accent); color: var(--accent-ink); border-color: transparent; }
