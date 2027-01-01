@@ -15,6 +15,7 @@
   const set = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
   const num = (v, dec = 0) => Number(v).toLocaleString('de-DE', { minimumFractionDigits: dec, maximumFractionDigits: dec });
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const AUTO_FROM = '2027-01-01'; // ab hier zählen Garmin-Läufe automatisch; 2026 hat Conner von Hand eingetragen
   const isNum = v => typeof v === 'number' && Number.isFinite(v);
   const hm = sec => `${Math.floor(Math.round(sec / 60) / 60)}:${pad(Math.round(sec / 60) % 60)}`;
   const clock = sec => { sec = Math.round(sec); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`; };
@@ -74,12 +75,15 @@
     for (const [d, v] of Object.entries(days)) { const m = month(d.slice(0, 7)); m.days[d] = { ...m.days[d], ...v }; m.at = now; }
     set(DKEY, data); window.dispatchEvent(new Event('garmin-changed')); render();
   }
-  // Nur die Werte von heute: ein einziger Abruf, darum darf er oft laufen
+  // Nur Werte und Aktivitäten von heute: zwei kleine Abrufe, darum darf er oft laufen
   async function pullToday() {
     const today = iso(new Date()), days = {};
     for (const r of rows(await api('/days', { startDate: today, endDate: today }))) if (r.calendarDate) days[r.calendarDate] = mapDay(r);
-    lastQuick = Date.now();
     saveDays(days);
+    const list = rows(await api('/activities', { start: 0, limit: PAGE, startDate: today, endDate: today }));
+    for (const r of list) { const a = mapAct(r); if (r.activityId && a.start) { const m = month(a.start.slice(0, 7)); m.acts[a.id] = a; m.at = Date.now(); } }
+    lastQuick = Date.now();
+    if (list.length) { set(DKEY, data); window.dispatchEvent(new Event('garmin-changed')); }
   }
 
   async function pull() {
@@ -125,7 +129,7 @@
     const full = force || Date.now() - data.last >= EVERY;
     if (!force && (Date.now() < pauseUntil || (!full && Date.now() - lastQuick < QUICK))) return Promise.resolve();
     running = (async () => {
-      try { if (full) { await pull(); lastQuick = Date.now(); } else await pullToday(); error = null; }
+      try { if (full) { await pull(); lastQuick = Date.now(); } else await pullToday(); error = null; autoCount(); }
       catch (e) {
         console.warn('garmin', e); error = e.kind ? e.message : 'Garmin gerade nicht erreichbar.';
         pauseUntil = Date.now() + (e.kind ? COOLDOWN : 60000);
@@ -135,6 +139,30 @@
     return running;
   }
 
+  /* ---------- Läufe zum Laufziel zählen ---------- */
+  const isRun = a => /run(ning)?$/.test(a.type || '') || a.type === 'obstacle_run';
+  const runs = () => acts().filter(a => isRun(a) && a.m >= 100);
+  const asEntry = a => ({ id: 'garmin-' + a.id, date: a.start.slice(0, 10), time: a.start.slice(11), km: a.m / 1000, note: 'Garmin' });
+  // Läufe, die schon von Hand im Tracker stehen: gleicher Tag und fast gleiche Strecke (als ein Eintrag oder in Summe)
+  function byHand() {
+    const entries = window.SportStore.db.entries, days = {}, out = new Map();
+    for (const e of Object.values(entries)) if (!e.deleted && e.km && !e.id.startsWith('garmin-')) (days[e.date] ||= []).push(e.km);
+    const near = (x, km) => Math.abs(x - km) <= Math.max(0.25, km * 0.1);
+    for (const a of runs().reverse()) {
+      const km = a.m / 1000, left = days[a.start.slice(0, 10)];
+      if (!left?.length || entries['garmin-' + a.id]) continue;
+      const i = left.findIndex(x => near(x, km)), sum = left.reduce((s, x) => s + x, 0);
+      if (i >= 0) { out.set(a.id, left[i]); left.splice(i, 1); } else if (near(sum, km)) { out.set(a.id, sum); left.length = 0; }
+    }
+    return out;
+  }
+  function autoCount() {
+    if (!window.SportStore.cloudReady) return;
+    const hand = byHand();
+    const added = window.SportStore.autoRuns(runs().filter(a => a.start.slice(0, 10) >= AUTO_FROM && !hand.has(a.id)).map(asEntry));
+    if (added.length) window.SportStore.toast(`${num(added.reduce((s, e) => s + e.km, 0), 2)} km aus Garmin zum Laufziel gezählt`);
+  }
+
   /* ---------- Anzeige ---------- */
   const TYPES = {
     running: ['🏃', 'Laufen'], track_running: ['🏟️', 'Bahnlauf'], trail_running: ['⛰️', 'Trailrun'], treadmill_running: ['🏃', 'Laufband'], ultra_run: ['🏃', 'Ultralauf'],
@@ -142,7 +170,6 @@
     walking: ['🚶', 'Gehen'], hiking: ['🥾', 'Wandern'], rucking: ['🎒', 'Gepäckmarsch'], cycling: ['🚴', 'Radfahren'], road_biking: ['🚴', 'Rennrad'], indoor_cycling: ['🚴', 'Rad drinnen'],
     strength_training: ['💪', 'Krafttraining'], lap_swimming: ['🏊', 'Schwimmen'], open_water_swimming: ['🏊', 'Freiwasser'], yoga: ['🧘', 'Yoga'], indoor_cardio: ['❤️', 'Cardio'], hiit: ['🔥', 'HIIT'],
   };
-  const isRun = a => /run(ning)?$/.test(a.type || '') || a.type === 'obstacle_run';
   const typeOf = a => TYPES[a.type] || [isRun(a) ? '🏃' : '⌚', isRun(a) ? 'Laufen' : 'Aktivität'];
   const stand = () => {
     const at = Math.max(0, ...Object.values(data.months).map(m => m.at || 0)); if (!at) return '';
@@ -187,22 +214,23 @@
       <p class="hint">In Tausend, im Schnitt ${num(avg)} am Tag.${goal ? ' Gestrichelt: dein Schrittziel.' : ''}</p></div>`;
   }
   let shown = 15;
-  function actItem(a) {
+  function actItem(a, hand) {
     const [icon, name] = typeOf(a), d = a.start.slice(0, 10), km = a.m ? a.m / 1000 : 0;
     const speed = km && a.s ? (isRun(a) || ['walking', 'hiking', 'rucking'].includes(a.type) ? `${clock(a.s / km)} /km` : `${num(km / (a.s / 3600), 1)} km/h`) : '';
     const facts = [km && `<b>${num(km, 2)}</b> km`, a.s && clock(a.s), speed, a.hr && `Puls ${a.hr}`, a.kcal && `${num(a.kcal)} kcal`].filter(Boolean).join(' · ');
     let action = '';
     if (isRun(a) && km >= 0.1) {
-      const entries = window.SportStore.db.entries, mine = entries['garmin-' + a.id];
-      const other = Object.values(entries).filter(e => !e.deleted && e.date === d && e.km && !e.id.startsWith('garmin-')).reduce((s, e) => s + e.km, 0);
-      action = mine && !mine.deleted ? '<span class="ok">✓ im Tracker</span>'
-        : `<button type="button" data-garmin-add="${esc(a.id)}">In den Tracker</button>${other ? `<small class="hint">An dem Tag stehen schon ${num(other, 2)} km im Tracker.</small>` : ''}`;
+      const mine = window.SportStore.db.entries['garmin-' + a.id], manual = hand.get(a.id);
+      const add = text => `<button type="button" data-garmin-add="${esc(a.id)}">${text}</button>`;
+      action = mine && !mine.deleted ? `<span class="ok">✓ zählt zum Laufziel</span><button type="button" data-garmin-del="${esc(a.id)}">Nicht zählen</button>`
+        : manual ? `<span class="hint">Steht schon von Hand im Tracker (${num(manual, 2)} km)</span>${add('Trotzdem zählen')}`
+        : add('Zum Laufziel zählen');
     }
     return `<li><span class="ico" aria-hidden="true">${icon}</span><div class="what"><div><b>${esc(a.name || name)}</b></div>
       <em>${label(d)} ${a.start.slice(11)} · ${name}</em><div>${facts}</div>${action ? `<div class="act">${action}</div>` : ''}</div></li>`;
   }
   function renderTab() {
-    const conn = !!get(KKEY), v = day(iso(new Date())), list = acts(), box = $('#garminview');
+    const conn = !!get(KKEY), v = day(iso(new Date())), list = acts(), hand = byHand(), box = $('#garminview');
     const head = `<div class="mensa-head"><span class="hint">${running ? 'Garmin wird geladen …' : stand()}</span>${conn ? `<button type="button" class="garminsync"${running ? ' disabled' : ''}>Aktualisieren</button>` : ''}</div>
       ${error ? `<p class="hint behind">${esc(error)}</p>` : ''}
       ${!conn && PROXY && hasData() ? '<p class="hint">Dieses Gerät zeigt nur, was ein anderes Gerät geholt hat. Damit es selbst aktualisiert, füg unter „Mehr“ auch hier einen Garmin-Schlüssel ein.</p>' : ''}`;
@@ -212,7 +240,7 @@
       return;
     }
     box.innerHTML = head + (v ? `<h2>Heute</h2>${stepCard(v, false)}` : '') + chart()
-      + `<h2>Aktivitäten</h2><ul class="log garmin-acts">${list.slice(0, shown).map(actItem).join('') || '<li class="empty">Keine Aktivitäten in den letzten 60 Tagen.</li>'}</ul>`
+      + `<h2>Aktivitäten</h2><ul class="log garmin-acts">${list.slice(0, shown).map(a => actItem(a, hand)).join('') || '<li class="empty">Keine Aktivitäten in den letzten 60 Tagen.</li>'}</ul>`
       + (list.length > shown ? '<button type="button" id="garminmore" class="wide">Mehr anzeigen</button>' : '');
   }
   function renderSettings() {
@@ -246,10 +274,16 @@
     const add = t.closest('[data-garmin-add]');
     if (add) {
       const a = acts().find(x => x.id === add.dataset.garminAdd); if (!a) return;
-      const id = window.SportStore.addRun({ id: 'garmin-' + a.id, date: a.start.slice(0, 10), time: a.start.slice(11), km: a.m / 1000, note: 'Garmin' });
+      const id = window.SportStore.addRun(asEntry(a));
       window.SportStore.toast(`${num(a.m / 1000, 2)} km eingetragen`, () => window.SportStore.removeEntry(id));
     }
   });
+  document.addEventListener('click', ev => {
+    const id = ev.target.closest('[data-garmin-del]')?.dataset.garminDel, a = id && acts().find(x => x.id === id); if (!a) return;
+    window.SportStore.removeEntry('garmin-' + id);
+    window.SportStore.toast('Zählt nicht mehr zum Laufziel', () => window.SportStore.addRun(asEntry(a)));
+  });
+  addEventListener('cloud-ready', autoCount);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); refresh(); } });
   addEventListener('online', () => refresh());
   addEventListener('data-changed', renderTab);
@@ -261,7 +295,7 @@
     mergeRemote(list) {
       let changed = false;
       for (const [m, v] of list) if ((v.at || 0) > (data.months[m]?.at || 0)) { data.months[m] = { at: v.at, days: v.days || {}, acts: v.acts || {} }; changed = true; }
-      if (changed) { set(DKEY, data); render(); }
+      if (changed) { set(DKEY, data); render(); autoCount(); }
     },
   };
   render(); refresh();
