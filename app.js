@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '0.12.1';
+const VERSION = '0.13';
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -25,10 +25,13 @@ const dayLabel = s => { const d = parseDate(s); return `${WD[d.getDay()]} ${pad(
 const KEY = 'sporttracker.v1';
 const DEFAULTS = {
   settings: {
-    name: 'Challenge 2026',
-    start: '2026-11-10',
-    end: '2026-12-31',
-    goals: { pullups: 7500, pushups: 20000, km: 300, squats: 0 }, // squats: kein Ziel mehr (seit 09.12.), nur zählen
+    name: 'Januar 2027',
+    start: '2027-01-01',
+    end: '2027-01-31',
+    goals: { pullups: 4650, pushups: 15500, km: 300, squats: 0 }, // squats: kein Ziel mehr (seit 09.12.), nur zählen
+    kg: 10, // Zusatzgewicht für Klimmzüge und Liegestütze (0 = Körpergewicht)
+    past: [], // abgeschlossene Challenges: { name, start, end, goals, kg }, älteste zuerst
+    migr: 5,
     squatsStart: '2026-12-07', // Pistol Squats laufen erst ab hier
     squatsEvery: 2, // Pistol Squats nur jeden n-ten Tag (1 = täglich)
     squatsRhythmFrom: '2026-12-08', // Anker des n-Tage-Rhythmus (davor täglich): 08., 10., 12. …
@@ -48,7 +51,7 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const d = JSON.parse(raw);
-      return { settings: { ...DEFAULTS.settings, ...d.settings, goals: { ...DEFAULTS.settings.goals, ...(d.settings || {}).goals } }, entries: d.entries || {}, synced: d.synced || {} };
+      return { settings: { ...DEFAULTS.settings, migr: 0, ...d.settings, goals: { ...DEFAULTS.settings.goals, ...(d.settings || {}).goals } }, entries: d.entries || {}, synced: d.synced || {} };
     }
   } catch (e) { console.warn('load failed', e); }
   return structuredClone(DEFAULTS);
@@ -85,6 +88,21 @@ if ((db.settings.migr || 0) < 4) {
   db.settings = { ...s, migr: 4, presets, updatedAt: Date.now() };
   try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {}
 }
+// Einmalig (v0.13): Challenge 2026 archivieren, Monats-Challenge Januar 2027 mit 10 kg starten.
+// updatedAt nur +1, damit ein Gerät mit altem Stand keine neueren Änderungen eines anderen überschreibt.
+const challengeOf = s => ({ name: s.name, start: s.start, end: s.end, goals: { ...s.goals }, kg: +s.kg || 0 });
+function migrateJanuary() {
+  const s = db.settings;
+  if ((s.migr || 0) >= 5) return false;
+  const D = DEFAULTS.settings;
+  const past = (s.past || []).filter(c => c.start !== s.start);
+  db.settings = s.end >= D.start ? { ...s, migr: 5, updatedAt: (s.updatedAt || 0) + 1 }
+    : { ...s, migr: 5, past: [...past, { ...challengeOf(s), kg: 0 }], name: D.name, start: D.start, end: D.end, kg: D.kg,
+      goals: { ...s.goals, pullups: D.goals.pullups, pushups: D.goals.pushups, km: D.goals.km }, updatedAt: (s.updatedAt || 0) + 1 };
+  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {}
+  return true;
+}
+migrateJanuary();
 function persist() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); }
   catch (e) { toast('Speichern fehlgeschlagen: ' + e.message); }
@@ -114,9 +132,14 @@ const EX = [
   { k: 'km', name: 'Laufen', short: 'km', c: 'var(--run)', goal: s => s.goals.km, f: n => fmtKm(round2(n)) + ' km' },
 ];
 
-function byDay() {
-  const m = {};
+// Übungsname mit Zusatzgewicht, z. B. „Klimmzüge +10 kg“
+const exName = (x, s) => x.name + (+s.kg && (x.k === 'pullups' || x.k === 'pushups') ? ` +${fmtKm(+s.kg)} kg` : '');
+
+// Einträge pro Tag, nur aus dem Zeitraum der Challenge. Zur ältesten Challenge zählt auch alles davor.
+function byDay(s) {
+  const m = {}, oldest = !(db.settings.past || []).some(c => c.start < s.start);
   for (const e of live()) {
+    if (e.date > s.end || (e.date < s.start && !oldest)) continue;
     const d = (m[e.date] ||= { pullups: 0, pushups: 0, squats: 0, lsit: 0, km: 0, n: 0 });
     d.pullups += e.pullups; d.pushups += e.pushups; d.squats += e.squats || 0; d.lsit += e.lsit || 0; d.km += e.km; d.n++;
   }
@@ -132,8 +155,8 @@ function isSquatDay(d, s = db.settings) {
 }
 const nextSquatDay = (from, s = db.settings) => { for (let d = from; d <= s.end; d = addDays(d, 1)) if (isSquatDay(d, s)) return d; return null; };
 
-function stats() {
-  const s = db.settings, t = todayStr(), days = byDay();
+function stats(s = db.settings) {
+  const t = todayStr(), days = byDay(s);
   const totalDays = dayDiff(s.start, s.end) + 1;
   const elapsed = Math.min(Math.max(dayDiff(s.start, t) + 1, 1), totalDays); // inkl. heute
   const leftInclToday = Math.max(dayDiff(t, s.end) + 1, 0);
@@ -189,6 +212,15 @@ function squatPlan(st) {
 
 /* ---------- UI: Heute ---------- */
 let selectedDay = null; // null = heute
+const monthName = d => parseDate(d).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+function startNextMonth() {
+  const s = db.settings, t = todayStr(); if (t <= s.end) return;
+  const d = parseDate(t);
+  db.settings = { ...s, past: [...(s.past || []).filter(c => c.start !== s.start), challengeOf(s)], name: monthName(t),
+    start: isoDate(new Date(d.getFullYear(), d.getMonth(), 1)), end: isoDate(new Date(d.getFullYear(), d.getMonth() + 1, 0)), updatedAt: Date.now() };
+  if (db.settings.start <= s.end) db.settings.start = addDays(s.end, 1);
+  histStart = null; persist(); fillSettings(); toast(`${db.settings.name} gestartet`);
+}
 let runMode = 'laps';
 let extraOpen = false; // Aufklapper „Weitere Übungen“ auf der Übersicht
 const MAIN_EX = ['pullups', 'pushups', 'km'];
@@ -196,6 +228,10 @@ const MAIN_EX = ['pullups', 'pushups', 'km'];
 function renderProgress() {
   const st = stats(), s = db.settings;
   $('#challengename').textContent = s.name;
+  const over = todayStr() > s.end;
+  $('#nextbox').hidden = !over;
+  if (over) $('#nextbox').innerHTML = `<p class="hint">Diese Challenge ist vorbei. Neue Einträge zählen erst wieder, wenn die nächste läuft. Die alte bleibt im Verlauf, die Ziele werden übernommen und sind unter „Mehr“ änderbar.</p>
+    <button type="button" class="primary" id="startnext">${monthName(todayStr())} starten</button>`;
   const card = x => {
     const p = st.per[x.k], diff = p.total - p.expected;
     if (!p.goal) {
@@ -203,14 +239,14 @@ function renderProgress() {
       if (x.k === 'lsit') {
         const set = +s.lsitSet || 0, sets = +s.lsitSets || 0, soll = set * sets;
         return `<div class="card" style="--c:${x.c}">
-      <div class="head"><span class="name">${x.name}</span><span class="nums"><b>${x.f(p.total)}</b> gesamt</span></div>
+      <div class="head"><span class="name">${x.name}</span><span class="nums"><b>${x.f(p.total)}</b> in dieser Challenge</span></div>
       <div class="today-left">${soll ? (p.today >= soll ? `<span class="ok">Heute geschafft</span> · ${x.f(p.today)} gehalten`
           : `Heute noch <b>${x.f(soll - p.today)}</b> <span class="hint">(Soll ${sets} × ${set} s = ${x.f(soll)}, ${x.f(p.today)} gehalten)</span>`)
         : `Heute <b>${x.f(p.today)}</b> <span class="hint">· Satzlänge nach Max-Test in „Mehr“ festlegen</span>`}</div>
     </div>`;
       }
       return `<div class="card" style="--c:${x.c}">
-      <div class="head"><span class="name">${x.name}</span><span class="nums"><b>${x.f(p.total)}</b> gesamt</span></div>
+      <div class="head"><span class="name">${x.name}</span><span class="nums"><b>${x.f(p.total)}</b> in dieser Challenge</span></div>
       ${q ? `<div class="today-left">${q.left <= 0 ? `<span class="ok">Heute geschafft</span> · ${fmt(q.today)} gemacht`
           : `Heute noch <b>${fmt(q.left)}</b> <span class="hint">(Soll ${fmt(q.soll)} = ${q.setsToday} KZ-Sätze × ${q.per}, ${fmt(q.today)} gemacht)</span>`}</div>
         <div class="sub"><span class="hint">Satz-Größe KZ: ${q.size} · bis ${dayLabel(s.end)} ca. ${fmt(q.toEnd)}</span></div>`
@@ -220,7 +256,7 @@ function renderProgress() {
     const ceil = v => x.k === 'km' ? fmtKm(Math.ceil(v * 10) / 10) + ' km' : fmt(Math.ceil(v));
     const done = p.remaining <= 0;
     return `<div class="card" style="--c:${x.c}">
-      <div class="head"><span class="name">${x.name}</span>
+      <div class="head"><span class="name">${exName(x, s)}</span>
         <span class="nums"><b>${x.f(p.total)}</b> / ${x.f(p.goal)}</span></div>
       <div class="bar"><i style="width:${Math.min(p.pct * 100, 100)}%"></i>
         <span class="tick" style="left:${Math.min(p.expected / p.goal * 100, 100)}%" title="Soll heute"></span></div>
@@ -230,6 +266,7 @@ function renderProgress() {
         <span class="${diff >= 0 ? 'ok' : 'behind'}">${diff >= 0 ? '+' : '−'}${ceil(Math.abs(diff))} ggü. Plan</span>
       </div>
       <div class="today-left">${done ? '<span class="ok">Ziel erreicht 🎉</span>'
+        : over ? '<span class="behind">Ziel nicht erreicht</span>'
         : p.rest ? `<span class="ok">Heute Pause</span>${p.today ? ` · ${ceil(p.today)} gemacht` : ''}${p.next ? ` <span class="hint">· nächster Tag ${dayLabel(p.next)}, Soll ${ceil(p.nextSoll)}</span>` : ''}`
         : p.todayLeft <= 0 ? `<span class="ok">Heute geschafft</span> · ${ceil(p.today)} gemacht`
         : `Heute noch <b>${ceil(p.todayLeft)}</b> <span class="hint">(Soll ${ceil(p.perDayFromToday)}, ${ceil(p.today)} gemacht)</span>`}</div>
@@ -286,6 +323,8 @@ const escapeHtml = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;',
 function renderDay() {
   const d = selectedDay || todayStr();
   const isToday = d === todayStr();
+  const kg = d >= db.settings.start && d <= db.settings.end ? +db.settings.kg || 0 : 0;
+  $$('#custom [data-kg]').forEach(el => { el.textContent = kg ? `+${fmtKm(kg)} kg` : ''; });
   $('#daytitle').innerHTML = isToday ? 'Heute' : `${dayLabel(d)} <button type="button" id="backtoday">zurück zu heute</button>`;
   const list = live().filter(e => e.date === d).sort((a, b) => b.time.localeCompare(a.time) || b.updatedAt - a.updatedAt);
   const sum = list.reduce((a, e) => (a.pullups += e.pullups, a.pushups += e.pushups, a.squats += e.squats || 0, a.lsit += e.lsit || 0, a.km += e.km, a), { pullups: 0, pushups: 0, squats: 0, lsit: 0, km: 0 });
@@ -296,6 +335,7 @@ function renderDay() {
     : `<li class="empty">${isToday ? 'Noch nichts eingetragen heute.' : 'Keine Einträge an diesem Tag.'}</li>`;
 }
 document.addEventListener('click', ev => {
+  if (ev.target.id === 'startnext') startNextMonth();
   if (ev.target.id === 'backtoday') { selectedDay = null; $('#custom [name=date]').value = ''; renderAll(); }
   const ed = ev.target.closest('[data-edit]'); if (ed) openEdit(ed.dataset.edit);
 });
@@ -362,7 +402,7 @@ function renderPlan() {
   const st = stats(), s = db.settings;
   const endLabel = dayLabel(s.end);
   $('#plan').innerHTML = `
-    <h2>Zeitraum</h2>
+    <h2>${escapeHtml(s.name)}</h2>
     <div class="card"><div class="stat">
       <div><small>Tag</small><b>${st.elapsed} / ${st.totalDays}</b></div>
       <div><small>Tage übrig (inkl. heute)</small><b>${st.leftInclToday}</b></div>
@@ -374,7 +414,7 @@ function renderPlan() {
       const r = v => x.k === 'km' ? fmtKm(Math.ceil(v * 10) / 10) : fmt(Math.ceil(v));
       const reach = p.projected >= p.goal;
       return `<div class="card" style="--c:${x.c}">
-        <div class="head"><span class="name">${x.name}</span><span class="nums">${x.f(p.total)} / ${x.f(p.goal)}</span></div>
+        <div class="head"><span class="name">${exName(x, s)}</span><span class="nums">${x.f(p.total)} / ${x.f(p.goal)}</span></div>
         <div class="stat">
           <div><small>Soll pro Tag ab heute</small><b>${r(p.perDayFromToday)}</b></div>
           <div><small>ab morgen, falls heute nichts mehr</small><b>${r(p.perDayFromTomorrow)}</b></div>
@@ -387,8 +427,16 @@ function renderPlan() {
 }
 
 /* ---------- UI: Verlauf ---------- */
+let histStart = null; // Startdatum der im Verlauf gezeigten Challenge, null = aktuelle
 function renderHistory() {
-  const st = stats(), s = db.settings, t = todayStr();
+  const past = db.settings.past || [], old = past.find(c => c.start === histStart);
+  const s = old ? { ...db.settings, ...old } : db.settings, st = stats(s), t = todayStr();
+  $('#histsel').hidden = !past.length;
+  $('#histsel').innerHTML = [db.settings, ...[...past].reverse()].map((c, i) =>
+    `<button type="button" data-start="${i ? c.start : ''}" class="${(i ? c.start === old?.start : !old) ? 'on' : ''}">${escapeHtml(c.name)}</button>`).join('');
+  $('#histsum').innerHTML = old ? EX.filter(x => x.goal(s)).map(x => { const p = st.per[x.k];
+    return `<div class="card" style="--c:${x.c}"><div class="head"><span class="name">${exName(x, s)}</span><span class="nums"><b>${x.f(p.total)}</b> / ${x.f(p.goal)}</span></div>
+      <div class="today-left"><span class="${p.total >= p.goal ? 'ok' : 'behind'}">${p.total >= p.goal ? 'Ziel erreicht 🎉' : `${fmt(p.pct * 100, 1)} % geschafft`}</span> <span class="hint">· Schnitt ${x.f(x.k === 'km' ? p.avg : Math.round(p.avg))} pro Tag</span></div></div>`; }).join('') : '';
   const first = Object.keys(st.days).sort()[0];
   const from = first && first < s.start ? first : s.start;
   const to = t < s.end ? t : s.end;
@@ -410,16 +458,20 @@ function renderHistory() {
   }
   const grid = [0, .25, .5, .75, 1].map(p => `<line x1="${P}" x2="${W - 8}" y1="${yOf(p)}" y2="${yOf(p)}" stroke="var(--line)"/><text x="${P - 4}" y="${yOf(p) + 4}" text-anchor="end" font-size="10" fill="var(--muted)">${p * 100}%</text>`).join('');
   const ideal = `<line x1="${xOf(s.start)}" y1="${yOf(1 / total)}" x2="${xOf(s.end)}" y2="${yOf(1)}" stroke="var(--muted)" stroke-dasharray="4 4"/>`;
-  const today = `<line x1="${xOf(t)}" x2="${xOf(t)}" y1="10" y2="${H - P}" stroke="var(--muted)" stroke-width="1" opacity=".5"/>`;
+  const today = old ? '' : `<line x1="${xOf(t)}" x2="${xOf(t)}" y1="10" y2="${H - P}" stroke="var(--muted)" stroke-width="1" opacity=".5"/>`;
   const axis = `<text x="${P}" y="${H - 8}" font-size="10" fill="var(--muted)">${dayLabel(s.start)}</text><text x="${W - 8}" y="${H - 8}" font-size="10" text-anchor="end" fill="var(--muted)">${dayLabel(s.end)}</text>`;
   $('#chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Fortschritt in Prozent">${grid}${ideal}${today}${lines}${axis}</svg>
-    <div class="legend">${EX.filter(x => x.goal(s)).map(x => `<span style="--c:${x.c}">${x.name}</span>`).join('')}<span style="--c:transparent;border-bottom:1px dashed var(--muted)">Plan</span></div>`;
+    <div class="legend">${EX.filter(x => x.goal(s)).map(x => `<span style="--c:${x.c}">${exName(x, s)}</span>`).join('')}<span style="--c:transparent;border-bottom:1px dashed var(--muted)">Plan</span></div>`;
 
   $('#history').innerHTML = `<table><thead><tr><th>Tag</th><th>KZ</th><th>LS</th><th>PS</th><th>L-Sit</th><th>km</th><th>Sätze</th></tr></thead><tbody>
     ${rows.map(d => { const v = st.days[d] || { pullups: 0, pushups: 0, squats: 0, lsit: 0, km: 0, n: 0 };
       return `<tr class="click${d === t ? ' today' : ''}" data-day="${d}"><td>${dayLabel(d)}</td><td>${fmt(v.pullups)}</td><td>${fmt(v.pushups)}</td><td>${fmt(v.squats)}</td><td>${v.lsit ? fmt(v.lsit) + ' s' : '0'}</td><td>${fmtKm(round2(v.km))}</td><td>${v.n}</td></tr>`; }).join('')}
     </tbody></table><p class="hint">Tipp: Tag antippen, um seine Sätze zu sehen, zu bearbeiten oder nachzutragen.</p>`;
 }
+$('#histsel').addEventListener('click', ev => {
+  const b = ev.target.closest('button[data-start]'); if (!b) return;
+  histStart = b.dataset.start || null; renderHistory();
+});
 $('#history').addEventListener('click', ev => {
   const tr = ev.target.closest('tr[data-day]'); if (!tr) return;
   const d = tr.dataset.day;
@@ -435,7 +487,7 @@ const sf = $('#settings');
 function fillSettings() {
   const s = db.settings;
   sf.name.value = s.name; sf.start.value = s.start; sf.end.value = s.end;
-  sf.g_pullups.value = s.goals.pullups; sf.g_pushups.value = s.goals.pushups; sf.g_km.value = s.goals.km; sf.g_squats.value = s.goals.squats || ''; sf.squatsPerSet.value = s.squatsPerSet ?? 0; sf.squatsEvery.value = s.squatsEvery || 1; sf.lap.value = s.lap; sf.lsitSet.value = s.lsitSet || ''; sf.lsitSets.value = s.lsitSets || '';
+  sf.g_pullups.value = s.goals.pullups; sf.g_pushups.value = s.goals.pushups; sf.g_km.value = s.goals.km; sf.g_squats.value = s.goals.squats || ''; sf.squatsPerSet.value = s.squatsPerSet ?? 0; sf.squatsEvery.value = s.squatsEvery || 1; sf.lap.value = s.lap; sf.kg.value = +s.kg || ''; sf.lsitSet.value = s.lsitSet || ''; sf.lsitSets.value = s.lsitSets || '';
   sf.presets.value = s.presets.map(p => p.join(',')).join('\n');
   $('#ver').textContent = VERSION;
 }
@@ -450,7 +502,7 @@ sf.addEventListener('submit', ev => {
     squatsPerSet: Math.max(0, Math.round(+sf.squatsPerSet.value || 0)),
     squatsEvery: Math.max(1, Math.round(+sf.squatsEvery.value || 1)),
     lsitSet: Math.max(0, Math.round(+sf.lsitSet.value || 0)), lsitSets: Math.max(0, Math.round(+sf.lsitSets.value || 0)),
-    lap: Math.max(50, +sf.lap.value || 400), presets: presets.length ? presets : DEFAULTS.settings.presets, updatedAt: Date.now() };
+    kg: Math.max(0, +sf.kg.value || 0), lap: Math.max(50, +sf.lap.value || 400), presets: presets.length ? presets : DEFAULTS.settings.presets, updatedAt: Date.now() };
   persist(); fillSettings(); toast('Einstellungen gespeichert');
 });
 /* Alten Gesamtstand gleichmäßig auf Tage verteilen (ganze Zahlen, km auf 0,1 genau; Summen stimmen exakt) */
@@ -475,7 +527,7 @@ function firstTrackedDay() {
   return d || todayStr();
 }
 function fillSpread() {
-  sp.from.value = db.settings.start;
+  sp.from.value = (db.settings.past || [])[0]?.start || db.settings.start;
   sp.to.value = addDays(firstTrackedDay(), -1);
   const m = location.hash.match(/altstand=([\d.]+),([\d.]+),([\d.]+)/);
   if (m) { sp.pullups.value = m[1]; sp.pushups.value = m[2]; sp.km.value = m[3]; }
@@ -572,7 +624,7 @@ window.SportStore = {
       if (db.entries[r.id].updatedAt === r.updatedAt) db.synced[r.id] = r.updatedAt;
     }
     if (settings && (settings.updatedAt || 0) > (db.settings.updatedAt || 0)) {
-      db.settings = { ...db.settings, ...settings, goals: { ...db.settings.goals, ...settings.goals } }; changed = true; fillSettings();
+      db.settings = { ...db.settings, ...settings, goals: { ...db.settings.goals, ...settings.goals } }; changed = true; migrateJanuary(); fillSettings();
     }
     if (settings && settings.updatedAt === db.settings.updatedAt) db.synced.settings = settings.updatedAt;
     try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {}

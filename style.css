@@ -86,6 +86,10 @@ textarea { font-family: ui-monospace, Menlo, monospace; font-size: 14px; }
 .stepper button { padding: 10px 0; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .seg button { border: 0; border-radius: 0; padding: 4px 10px; font-size: 13px; background: transparent; }
+.histsel { margin-bottom: 10px; max-width: 100%; overflow-x: auto; }
+.histsel[hidden] { display: none; }
+.histsel button { padding: 8px 14px; font-size: 14px; white-space: nowrap; }
+#histsum:not(:empty) { margin-bottom: 10px; }
 .seg button.on { background: var(--surface2); color: var(--text); font-weight: 600; }
 .hint { color: var(--muted); font-size: 13px; margin: 4px 0; }
 details.when summary { color: var(--muted); font-size: 14px; cursor: pointer; padding: 4px 0; }
