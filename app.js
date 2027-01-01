@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '0.19';
+const VERSION = '0.19.1';
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
