@@ -21,7 +21,7 @@ function exTag(ex as Number, sum as Dictionary?) as String {
         return "ohne";
     }
     var kg = sum == null ? "0" : sum["kg"] as String;
-    return (ex == EX_PULL || ex == EX_PUSH) && !kg.equals("0") ? "+" + kg : "";
+    return (ex == EX_PULL || ex == EX_PUSH) && !kg.equals("0") ? kg + " kg" : "";
 }
 
 function drawSub(dc as Dc, draw as Method(dc as Dc, x as Number, y as Number, r as Number) as Void) as Void {
@@ -172,7 +172,7 @@ class MainView extends WatchUi.View {
         }
         dc.drawText(w / 2, h * 73 / 100, Graphics.FONT_TINY, note != null ? note : mid, CENTER);
         var low = Data.amount(ex, _status[1]) + (_status[2] > 0 ? " / " + Data.num(ex == EX_RUN ? _status[2] / 1000 : _status[2]) : " gesamt");
-        dc.drawText(w / 2, h * 88 / 100, Graphics.FONT_XTINY, _cloud.error >= 400 ? "Fehler " + _cloud.error : low, CENTER);
+        dc.drawText(w / 2, h * 88 / 100, Graphics.FONT_XTINY, _cloud.error >= 400 && _cloud.error != 404 ? "Fehler " + _cloud.error : low, CENTER);
     }
 
     // Ring = Anteil am Tagessoll, innen das Zusatzgewicht.
