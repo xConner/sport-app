@@ -92,7 +92,7 @@ async function start() {
     const watchDoc = F.doc(fs, 'users', u.uid, 'meta', 'watch');
     const link = async key => {
       const old = watchKey, b = F.writeBatch(fs);
-      if (key) { b.set(F.doc(fs, 'watch', key), { uid: u.uid, ...Store.watchState(key) }); b.set(watchDoc, { key, updatedAt: Date.now() }); } else b.delete(watchDoc);
+      if (key) { b.set(F.doc(fs, 'watch', key), { uid: u.uid, ...watchState(key) }, { merge: key === old }); b.set(watchDoc, { key, updatedAt: Date.now() }); } else b.delete(watchDoc);
       if (old && old !== key) b.delete(F.doc(fs, 'watch', old));
       await b.commit();
     };
@@ -122,20 +122,26 @@ async function start() {
 
   // Stand für die Uhr: erst wenn Einträge und Ziele aus der Cloud da sind, sonst sähe die Uhr alte Werte
   let watchKey = null, watchSent = '', watchTimer;
+  // Essen kennt nur ein Gerät mit Yazio. Die anderen lassen das Feld weg, damit sie es nicht löschen (merge).
+  const watchState = key => { const food = window.Yazio?.watchState(); return { ...Store.watchState(key), ...(food ? { food } : {}) }; };
   function pushWatch() {
     clearTimeout(watchTimer);
     watchTimer = setTimeout(async () => {
       if (!user || !watchKey || !entriesSeen || !settingsSeen || !navigator.onLine) return;
-      const state = Store.watchState(watchKey), json = JSON.stringify(state);
+      const state = watchState(watchKey), json = JSON.stringify(state);
       if (json === watchSent) return;
       watchSent = json;
-      await F.setDoc(F.doc(fs, 'watch', watchKey), { uid: user.uid, ...state }).catch(e => { watchSent = ''; console.warn('watch push', e); });
+      await F.setDoc(F.doc(fs, 'watch', watchKey), { uid: user.uid, ...state }, { merge: true }).catch(e => { watchSent = ''; console.warn('watch push', e); });
     }, 800);
   }
 
   addEventListener('garmin-changed', () => pushGarmin());
   addEventListener('data-changed', () => { push(); pushWatch(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pushWatch(); });
+  addEventListener('yazio-changed', ev => {
+    if (ev.detail === 'off' && user && watchKey) F.updateDoc(F.doc(fs, 'watch', watchKey), { food: F.deleteField() }).catch(e => console.warn('watch food', e));
+    pushWatch();
+  });
   addEventListener('online', () => { push(); pushWatch(); });
 
   $('#google').addEventListener('click', async () => {

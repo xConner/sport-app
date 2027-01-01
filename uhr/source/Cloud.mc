@@ -134,7 +134,8 @@ class Cloud {
             "seq" => text(f, "seq").toNumber(), "day" => text(f, "day").toNumber(),
             "start" => text(f, "start").toNumber(), "end" => text(f, "end").toNumber(),
             "kg" => text(f, "kg"),
-            "g" => list(text(f, "g")), "t" => list(text(f, "t")), "d" => list(text(f, "d"))
+            "g" => list(text(f, "g"), EX_COUNT), "t" => list(text(f, "t"), EX_COUNT), "d" => list(text(f, "d"), EX_COUNT),
+            "f" => f["food"] == null ? null : list(text(f, "food"), F_COUNT)
         };
     }
 
@@ -143,10 +144,10 @@ class Cloud {
         return v == null ? "0" : v.values()[0].toString();
     }
 
-    // "1,2,3" -> [1, 2, 3, 0, 0, 0]
-    private function list(s as String) as Array<Number> {
-        var out = new Array<Number>[EX_COUNT];
-        for (var i = 0; i < EX_COUNT; i++) {
+    // "1,2,3" -> [1, 2, 3, 0, ...]
+    private function list(s as String, size as Number) as Array<Number> {
+        var out = new Array<Number>[size];
+        for (var i = 0; i < size; i++) {
             var at = s.find(",");
             var n = (at == null ? s : s.substring(0, at) as String).toNumber();
             out[i] = n == null ? 0 : n;

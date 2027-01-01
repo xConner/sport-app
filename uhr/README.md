@@ -4,7 +4,7 @@ Widget mit Vorschau: zeigt den Stand der laufenden Challenge und trägt Sätze e
 
 | Taste | Übersicht | Neuer Satz |
 |---|---|---|
-| START | neuer Satz der gezeigten Übung | speichern |
+| START | neuer Satz der gezeigten Übung; auf „Kalorien“ die Nährwerte | speichern |
 | UP / DOWN | Übung wechseln | ±1, gehalten in Fünferschritten |
 | UP halten | Menü: letzten Satz löschen, abgleichen, neu verbinden | – |
 | BACK | schließen | abbrechen |

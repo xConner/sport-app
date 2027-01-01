@@ -19,8 +19,13 @@ class ChallengeGlance extends WatchUi.GlanceView {
         var sum = Data.sum();
         var ops = Data.ops();
         var day = Data.today();
-        line(dc, h * 28 / 100, "KZ", today(Data.status(EX_PULL, sum, ops, day)));
-        line(dc, h * 72 / 100, "LS", today(Data.status(EX_PUSH, sum, ops, day)));
+        var food = Data.food(sum);
+        var fed = food != null && food[F_DAY] == day;
+        line(dc, h * (fed ? 17 : 28) / 100, "KZ", today(Data.status(EX_PULL, sum, ops, day)));
+        line(dc, h * (fed ? 50 : 72) / 100, "LS", today(Data.status(EX_PUSH, sum, ops, day)));
+        if (fed) {
+            line(dc, h * 83 / 100, "kcal", Data.num(food[F_KCAL]));
+        }
     }
 
     private function today(s as Array<Number>) as String {

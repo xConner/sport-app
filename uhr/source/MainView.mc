@@ -39,8 +39,10 @@ function buzz(ms as Number) as Void {
 
 class MainView extends WatchUi.View {
     // Reihenfolge beim Blättern
-    private const PAGES = [EX_PULL, EX_PUSH, EX_RUN, EX_PULL0, EX_PUSH0, EX_MUSCLE] as Array<Number>;
+    private const FOOD = 100;
+    private const PAGES = [EX_PULL, EX_PUSH, EX_RUN, FOOD, EX_PULL0, EX_PUSH0, EX_MUSCLE] as Array<Number>;
     private var _page as Number = 0;
+    private var _nutrients as Boolean = false; // Essen-Seite: Nährwerte statt Kalorien
     private var _timer as Timer.Timer = new Timer.Timer();
     private var _cloud as Cloud;
     private var _busy as Boolean = false;
@@ -91,6 +93,19 @@ class MainView extends WatchUi.View {
 
     function turn(by as Number) as Void {
         _page = (_page + by + PAGES.size()) % PAGES.size();
+        _nutrients = false;
+        if (onFood() && Data.food(Data.sum()) == null) {
+            _page += by; // ohne Yazio gibt es die Seite nicht
+        }
+        WatchUi.requestUpdate();
+    }
+
+    function onFood() as Boolean {
+        return exercise() == FOOD;
+    }
+
+    function toggleNutrients() as Void {
+        _nutrients = !_nutrients;
         WatchUi.requestUpdate();
     }
 
@@ -155,6 +170,10 @@ class MainView extends WatchUi.View {
         }
         var ex = exercise();
         var sum = Data.sum();
+        if (onFood()) {
+            drawFood(dc, w, h, Data.food(sum));
+            return;
+        }
         _status = Data.status(ex, sum, Data.ops(), Data.today());
         var open = Data.unsent().size();
         var clock = System.getClockTime();
@@ -175,11 +194,37 @@ class MainView extends WatchUi.View {
         dc.drawText(w / 2, h * 88 / 100, Graphics.FONT_XTINY, _cloud.error >= 400 && _cloud.error != 404 ? "Fehler " + _cloud.error : low, CENTER);
     }
 
+    private function drawFood(dc as Dc, w as Number, h as Number, food as Array<Number>?) as Void {
+        var fresh = food != null && food[F_DAY] == Data.today();
+        _status = fresh ? [food[F_KCAL], 0, 0, food[F_KCAL_GOAL]] as Array<Number> : [0, 0, 0, 0] as Array<Number>;
+        // Die Werte sind so alt wie das letzte Öffnen der Sport-App, darum steht die Uhrzeit dabei.
+        var at = fresh ? "um " + (food[F_HM] / 100).format("%02d") + ":" + (food[F_HM] % 100).format("%02d") : "heute";
+        dc.drawText(w * 34 / 100, h * 12 / 100, Graphics.FONT_XTINY, at, CENTER);
+        dc.drawText(w * 34 / 100, h * 26 / 100, Graphics.FONT_TINY, _nutrients ? "Nährwerte" : "Kalorien", CENTER);
+        drawSub(dc, method(:drawRing));
+        if (!fresh) {
+            dc.drawText(w / 2, h * 62 / 100, Graphics.FONT_TINY, "Öffne am Handy\ndie Sport-App", CENTER);
+            return;
+        }
+        if (_nutrients) {
+            dc.drawText(w / 2, h * 48 / 100, Graphics.FONT_TINY, "Eiweiß " + food[F_PROTEIN] + " / " + food[F_PROTEIN_GOAL] + " g", CENTER);
+            dc.drawText(w / 2, h * 65 / 100, Graphics.FONT_TINY, "Carbs " + food[F_CARB] + " / " + food[F_CARB_GOAL] + " g", CENTER);
+            dc.drawText(w / 2, h * 82 / 100, Graphics.FONT_TINY, "Fett " + food[F_FAT] + " / " + food[F_FAT_GOAL] + " g", CENTER);
+            return;
+        }
+        var left = food[F_KCAL_GOAL] - food[F_KCAL];
+        dc.drawText(w / 2, h * 50 / 100, Graphics.FONT_NUMBER_HOT, Data.num(food[F_KCAL]), CENTER);
+        dc.drawText(w / 2, h * 73 / 100, Graphics.FONT_TINY, left >= 0 ? "noch " + Data.num(left) : Data.num(-left) + " drüber", CENTER);
+        dc.drawText(w / 2, h * 88 / 100, Graphics.FONT_XTINY, "Eiweiß " + food[F_PROTEIN] + " g", CENTER);
+    }
+
     // Ring = Anteil am Tagessoll, innen das Zusatzgewicht.
     function drawRing(dc as Dc, x as Number, y as Number, r as Number) as Void {
         var ex = exercise();
         var tag = exTag(ex, Data.sum());
-        if (ex == EX_RUN) {
+        if (ex == FOOD) {
+            tag = "kcal";
+        } else if (ex == EX_RUN) {
             tag = "km";
         }
         dc.drawText(x, y, Graphics.FONT_XTINY, tag, CENTER);
@@ -222,6 +267,8 @@ class MainDelegate extends WatchUi.BehaviorDelegate {
     function onSelect() as Boolean {
         if (!_view.linked()) {
             _view.pair();
+        } else if (_view.onFood()) {
+            _view.toggleNutrients();
         } else if (_view.exercise() == EX_RUN) {
             _view.notice("kommt von Garmin");
         } else {
