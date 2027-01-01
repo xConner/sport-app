@@ -1,7 +1,7 @@
 :root {
   --bg: #0f1115; --surface: #181b22; --surface2: #222631; --line: #2c313d;
   --text: #eef0f4; --muted: #9aa1b0; --accent: #4ade80; --accent-ink: #062b14;
-  --pull: #60a5fa; --push: #f59e0b; --run: #f472b6; --squat: #34d399; --lsit: #a78bfa; --danger: #f87171;
+  --pull: #60a5fa; --push: #f59e0b; --run: #f472b6; --squat: #34d399; --lsit: #a78bfa; --steps: #22d3ee; --danger: #f87171;
   --radius: 14px;
   color-scheme: dark;
 }
@@ -9,11 +9,12 @@
   :root {
     --bg: #f4f5f8; --surface: #ffffff; --surface2: #eceef3; --line: #dde0e7;
     --text: #12141a; --muted: #5d6474; --accent: #16a34a; --accent-ink: #ffffff;
-    --pull: #2563eb; --push: #d97706; --run: #db2777; --squat: #059669; --lsit: #7c3aed; --danger: #dc2626;
+    --pull: #2563eb; --push: #d97706; --run: #db2777; --squat: #059669; --lsit: #7c3aed; --steps: #0891b2; --danger: #dc2626;
     color-scheme: light;
   }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
 body {
   font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -127,7 +128,7 @@ tr.today td { font-weight: 700; }
 
 /* Tabs */
 .tabs {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: grid; grid-template-columns: repeat(5, 1fr);
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: grid; grid-template-columns: repeat(6, 1fr);
   background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom);
 }
 .tabs button { background: none; border: 0; border-radius: 0; padding: 8px 0 10px; color: var(--muted); font-size: 12px; display: grid; gap: 2px; }
@@ -165,5 +166,13 @@ dialog h3 { margin: 0; }
 .tag { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--surface2); color: var(--muted); }
 .tag.vegan { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text); }
 .tag.vegetarisch { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); }
-.toast[hidden] { display: none; }
+
 .yazio { margin-top: 10px; }
+
+/* Garmin */
+.garmin-acts li { align-items: flex-start; }
+.garmin-acts .ico { font-size: 20px; line-height: 1.2; }
+.garmin-acts .act { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; }
+.garmin-acts .ok { font-size: 13px; }
+.wide { width: 100%; margin-top: 8px; }
+.custom a { color: var(--accent); }
