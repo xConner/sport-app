@@ -50,22 +50,6 @@
         </div>
       </div>
       <div class="row">
-        <label>Pistol Squats <small class="hint">(assisted, beide Beine zusammen)</small></label>
-        <div class="stepper" data-field="squats">
-          <button type="button" data-d="-5">−5</button><button type="button" data-d="-1">−1</button>
-          <input type="number" inputmode="numeric" min="0" step="1" name="squats" value="0">
-          <button type="button" data-d="1">+1</button><button type="button" data-d="5">+5</button>
-        </div>
-      </div>
-      <div class="row">
-        <label>L-Sit <small class="hint">(Sekunden, Summe der gehaltenen Zeit)</small></label>
-        <div class="stepper" data-field="lsit">
-          <button type="button" data-d="-5">−5</button><button type="button" data-d="-1">−1</button>
-          <input type="number" inputmode="numeric" min="0" step="1" name="lsit" value="0">
-          <button type="button" data-d="1">+1</button><button type="button" data-d="5">+5</button>
-        </div>
-      </div>
-      <div class="row">
         <label>Laufen
           <span class="seg" id="runmode">
             <button type="button" data-mode="laps" class="on">Runden</button><button type="button" data-mode="km">km</button>
@@ -78,6 +62,33 @@
         </div>
         <small id="runhint" class="hint"></small>
       </div>
+      <details class="extra">
+        <summary>Ohne Ziel: ohne Gewicht, Muscle-ups</summary>
+        <div class="row" data-bw>
+          <label>Klimmzüge ohne Gewicht</label>
+          <div class="stepper" data-field="pullups0">
+            <button type="button" data-d="-5">−5</button><button type="button" data-d="-1">−1</button>
+            <input type="number" inputmode="numeric" min="0" step="1" name="pullups0" value="0">
+            <button type="button" data-d="1">+1</button><button type="button" data-d="5">+5</button>
+          </div>
+        </div>
+        <div class="row" data-bw>
+          <label>Liegestütze ohne Gewicht</label>
+          <div class="stepper" data-field="pushups0">
+            <button type="button" data-d="-5">−5</button><button type="button" data-d="-1">−1</button>
+            <input type="number" inputmode="numeric" min="0" step="1" name="pushups0" value="0">
+            <button type="button" data-d="1">+1</button><button type="button" data-d="5">+5</button>
+          </div>
+        </div>
+        <div class="row">
+          <label>Muscle-ups</label>
+          <div class="stepper" data-field="muscleups">
+            <button type="button" data-d="-5">−5</button><button type="button" data-d="-1">−1</button>
+            <input type="number" inputmode="numeric" min="0" step="1" name="muscleups" value="0">
+            <button type="button" data-d="1">+1</button><button type="button" data-d="5">+5</button>
+          </div>
+        </div>
+      </details>
       <details class="when">
         <summary>Anderer Tag / Uhrzeit (Nachtragen)</summary>
         <div class="row two">
@@ -137,21 +148,11 @@
         <label>Laufen km <input name="g_km" type="number" inputmode="decimal" min="0" step="any"></label>
       </div>
       <label>Zusatzgewicht Klimmzüge und Liegestütze (kg) <input name="kg" type="number" inputmode="decimal" min="0" step="any" placeholder="ohne"></label>
-      <div class="row two">
-        <label>Pistol Squats pro Klimmzug-Satz <input name="squatsPerSet" type="number" inputmode="numeric" min="0" step="1"></label>
-        <label>oder festes Ziel Pistol Squats <input name="g_squats" type="number" inputmode="numeric" min="0" placeholder="kein festes Ziel"></label>
-      </div>
-      <label>Pistol Squats jeden … Tag <input name="squatsEvery" type="number" inputmode="numeric" min="1" step="1"></label>
-      <p class="hint">Pistol Squats: Tagessoll = Klimmzug-Sätze, die du heute brauchst, × Wdh. pro Satz (beide Seiten zusammen, z. B. 6 = 3 pro Bein). Ein festes Ziel ersetzt die Kopplung. 0 und leer = nur zählen. Bei „jeden 2. Tag“ wird das Ziel nur auf Trainingstage verteilt (ab 10.12.: 10., 12., …), an Pausetagen ist das Soll 0.</p>
-      <div class="row two">
-        <label>L-Sit Sekunden pro Satz <input name="lsitSet" type="number" inputmode="numeric" min="0" step="1" placeholder="nach Max-Test"></label>
-        <label>L-Sit Sätze pro Tag <input name="lsitSets" type="number" inputmode="numeric" min="0" step="1" placeholder="z. B. 5–10"></label>
-      </div>
-      <p class="hint">L-Sit: Satzlänge ≈ 50 % deines Max-Tests. Sobald sie eingetragen ist, gibt es einen Schnell-Button „L-Sit … s“. Mit Sätzen pro Tag zeigt die App ein Tagessoll. Leer = nur zählen.</p>
+      <p class="hint">Nur Klimmzüge und Liegestütze mit diesem Gewicht zählen zum Ziel. Ohne Gewicht und Muscle-ups trägst du unter „Eigener Satz“ extra ein.</p>
       <label>Rundenlänge (m) <input name="lap" type="number" inputmode="numeric" min="50" step="1"></label>
 
       <h2>Schnell-Buttons</h2>
-      <p class="hint">Eine Zeile pro Button: Klimmzüge, Liegestütze, Runden, Pistol Squats (optional). Beispiel: <code>10,20,0</code> oder <code>0,0,0,6</code></p>
+      <p class="hint">Eine Zeile pro Button: Klimmzüge, Liegestütze, Runden. Beispiel: <code>10,20,0</code></p>
       <textarea name="presets" rows="7"></textarea>
       <button type="submit" class="primary">Speichern</button>
     </form>
@@ -255,14 +256,17 @@
   <form method="dialog" id="editform">
     <h3>Eintrag bearbeiten</h3>
     <div class="row two">
-      <label>Klimmzüge <input name="pullups" type="number" inputmode="numeric" min="0"></label>
-      <label>Liegestütze <input name="pushups" type="number" inputmode="numeric" min="0"></label>
+      <label><span>Klimmzüge <small data-kg></small></span> <input name="pullups" type="number" inputmode="numeric" min="0"></label>
+      <label><span>Liegestütze <small data-kg></small></span> <input name="pushups" type="number" inputmode="numeric" min="0"></label>
     </div>
     <div class="row two">
       <label>Laufen km <input name="km" type="number" inputmode="decimal" min="0" step="any"></label>
-      <label>Pistol Squats <input name="squats" type="number" inputmode="numeric" min="0"></label>
+      <label>Muscle-ups <input name="muscleups" type="number" inputmode="numeric" min="0"></label>
     </div>
-    <div class="row">
+    <div class="row two">
+      <label>Klimmzüge ohne Gewicht <input name="pullups0" type="number" inputmode="numeric" min="0"></label>
+      <label>Liegestütze ohne Gewicht <input name="pushups0" type="number" inputmode="numeric" min="0"></label>
+      <label>Pistol Squats <input name="squats" type="number" inputmode="numeric" min="0"></label>
       <label>L-Sit Sekunden <input name="lsit" type="number" inputmode="numeric" min="0"></label>
     </div>
     <div class="row">

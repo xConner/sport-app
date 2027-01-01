@@ -37,9 +37,6 @@ h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .04em; color: v
 
 /* Fortschritt */
 .cards { display: grid; gap: 10px; }
-.more-ex { grid-column: 1 / -1; }
-.more-ex summary { color: var(--muted); font-size: 14px; cursor: pointer; padding: 4px 0; }
-.more-ex[open] summary { margin-bottom: 10px; }
 .card {
   background: var(--surface); border-radius: var(--radius); padding: 14px; border: 1px solid var(--line);
 }
@@ -92,7 +89,7 @@ textarea { font-family: ui-monospace, Menlo, monospace; font-size: 14px; }
 #histsum:not(:empty) { margin-bottom: 10px; }
 .seg button.on { background: var(--surface2); color: var(--text); font-weight: 600; }
 .hint { color: var(--muted); font-size: 13px; margin: 4px 0; }
-details.when summary { color: var(--muted); font-size: 14px; cursor: pointer; padding: 4px 0; }
+details.when summary, details.extra summary { color: var(--muted); font-size: 14px; cursor: pointer; padding: 4px 0; }
 details.when[open] { display: grid; gap: 8px; }
 code { background: var(--surface2); padding: 1px 5px; border-radius: 6px; }
 
@@ -180,3 +177,6 @@ dialog h3 { margin: 0; }
 .garmin-acts .ok { font-size: 13px; }
 .wide { width: 100%; margin-top: 8px; }
 .custom a { color: var(--accent); }
+.extra-row { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.extra .row { margin-top: 10px; }
+.tablewrap { overflow-x: auto; }
