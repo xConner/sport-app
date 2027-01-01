@@ -118,7 +118,8 @@ window.FoodText = (() => {
     histBusy = false; own = null;
     if (!Y.connected()) { clearHistory(); return; }
     try { localStorage.setItem(HKEY, JSON.stringify(hist)); } catch {}
-    renderOwn();
+    for (const [id, r] of drafts) if (!r.touched) drafts.delete(id);
+    if (!document.activeElement?.closest?.('.ownitem')) renderOwn(); // nicht beim Tippen dazwischenfunken
   }
   function clearHistory() { hist = { days: {}, prods: {} }; own = null; histAt = 0; try { localStorage.removeItem(HKEY); } catch {} }
 
@@ -248,7 +249,7 @@ window.FoodText = (() => {
       <div class="top2"><span class="n">${esc(r.q)}</span><span class="p" data-kcal>${fmt(kcal(r))} kcal</span><button type="button" data-del aria-label="${esc(r.q)} entfernen">✕</button></div>
       ${r.results.length ? `<select data-prod aria-label="Produkt für ${esc(r.q)}">${opts}<option value="-1" ${r.sel < 0 ? 'selected' : ''}>Nur kcal eintragen</option></select>` : r.kcal ? '' : '<p class="hint">In Yazio nicht gefunden. Trag die kcal selbst ein oder ändere oben den Text.</p>'}
       ${p ? `<div class="amt"><input type="number" inputmode="decimal" min="0" step="any" data-qty value="${r.qty}" aria-label="Menge">
-        <select data-serv aria-label="Einheit"><option value="-1">${esc(unit)}</option>${r.servings.map((s, j) => `<option value="${j}" ${r.serv === s ? 'selected' : ''}>${esc(servName(s))} (${r1(s.amount)} ${esc(unit)})</option>`).join('')}</select></div>
+        <select data-serv aria-label="Einheit">${servOpts(r, unit)}</select></div>
         ${r.est ? '<p class="hint behind">Menge geschätzt, bitte prüfen</p>' : ''}`
       : `<div class="amt"><input type="number" inputmode="decimal" min="0" step="any" data-k value="${r.kcal || ''}" placeholder="kcal" aria-label="Kalorien"><span class="hint">kcal gesamt</span></div>`}
     </div>`;
@@ -256,9 +257,24 @@ window.FoodText = (() => {
   /* ---------- Übersicht „Oft“ / „Zuletzt“, filtert beim Tippen nach dem letzten Teil der Eingabe ---------- */
   const SPLIT = /^([\s\S]*(?:\n|;|\+|,(?!\d)|\s+und\s+))?([\s\S]*)$/i;
   function typed() { const m = $('textarea').value.match(SPLIT); return { before: m[1] || '', item: window.FoodText.parse(m[2]).items[0] || null }; }
-  function amountText(o) {
-    const l = o.last; if (!o.p) return `${fmt(l.k)} kcal`;
-    return `${l.s && l.q > 0 && !/^(g|ml|gram|milliliter)$/.test(l.s) ? `${r1(l.q)} × ${servName({ serving: l.s })}` : `${r1(l.a)} ${o.p.base_unit || 'g'}`} · ${fmt(l.a * o.p.nutrients['energy.energy'])} kcal`;
+  // Entwurf je Listeneintrag: letzte Menge (oder die getippte), direkt in der Liste änderbar
+  const drafts = new Map();
+  function draft(o) {
+    if (drafts.has(o.id)) return drafts.get(o.id);
+    const it = typed().item, t = it && ownMatch(it.q, true).includes(o) ? it : null;
+    const r = { q: o.name, n: t?.n ?? null, unit: t?.unit || null, kcal: o.p ? null : o.last.k, id: uuid(), results: o.p ? [o.p] : [], servings: o.p?.servings || [], sel: o.p ? 0 : -1, serv: null, qty: 0, est: false, tapped: true };
+    if (o.p) amount(r, o.p); else if (t?.kcal) r.kcal = t.kcal; else if (r.n && !r.unit) r.kcal = Math.round(r.kcal * r.n);
+    drafts.set(o.id, r); return r;
+  }
+  const servOpts = (r, unit) => `<option value="-1">${esc(unit)}</option>${r.servings.map((s, j) => `<option value="${j}" ${r.serv === s ? 'selected' : ''}>${esc(servName(s))} (${r1(s.amount)} ${esc(unit)})</option>`).join('')}`;
+  function setServ(r, i) { const g = grams(r); r.serv = r.servings[i] || null; r.qty = r.serv ? 1 : r1(g); r.est = false; }
+  function ownHtml(o) {
+    const r = draft(o), off = busy ? 'disabled' : '';
+    return `<div class="ownitem" data-own-id="${esc(o.id)}">
+      <div class="top2"><span class="n">${esc(o.name)}${o.p?.producer ? ` <small>${esc(o.p.producer)}</small>` : ''}</span><span class="p" data-kcal>${fmt(kcal(r))} kcal</span></div>
+      <div class="amt"><input type="number" inputmode="decimal" min="0" step="any" data-oq value="${o.p ? r.qty : r.kcal}" aria-label="Menge ${esc(o.name)}" ${off}>
+        ${o.p ? `<select data-os aria-label="Einheit ${esc(o.name)}" ${off}>${servOpts(r, o.p.base_unit || 'g')}</select>` : '<span class="hint">kcal gesamt</span>'}
+        <button type="button" data-add aria-label="${esc(o.name)} übernehmen" ${off}>+</button></div></div>`;
   }
   function renderOwn() {
     const el = $('[data-own]'), items = ownItems(); el.hidden = !items.length && !histBusy;
@@ -266,16 +282,16 @@ window.FoodText = (() => {
     if (!items.length) { el.innerHTML = '<p class="hint">Deine letzten Einträge werden geladen …</p>'; return; }
     const q = typed().item?.q, hits = q ? ownMatch(q, true) : [];
     const list = hits.length ? hits : tab === 'often' ? often(items) : [...items].sort((a, b) => a.t < b.t ? 1 : -1), max = more ? 40 : 6;
-    el.innerHTML = (hits.length ? '<p class="hint">Schon eingetragen, tippen zum Übernehmen:</p>'
+    el.innerHTML = (hits.length ? '<p class="hint">Schon eingetragen, Menge anpassen und mit + übernehmen:</p>'
       : `<div class="seg meals"><button type="button" data-tab="often" class="${tab === 'often' ? 'on' : ''}">Oft</button><button type="button" data-tab="recent" class="${tab === 'recent' ? 'on' : ''}">Zuletzt</button></div>`)
-      + list.slice(0, max).map(o => `<button type="button" class="ownitem" data-own-id="${esc(o.id)}" ${busy ? 'disabled' : ''}><span>${esc(o.name)}${o.p?.producer ? ` <small>${esc(o.p.producer)}</small>` : ''}</span><small>${esc(amountText(o))}</small></button>`).join('')
+      + list.slice(0, max).map(ownHtml).join('')
       + (list.length > 6 ? `<button type="button" class="wide" data-more>${more ? 'Weniger' : 'Mehr anzeigen'}</button>` : '');
   }
   function tap(id) {
     const o = ownItems().find(x => x.id === id); if (!o) return;
-    const t = typed(), match = t.item && ownMatch(t.item.q, true).includes(o), it = match ? t.item : null;
-    const r = { q: o.name, n: it?.n ?? null, unit: it?.unit || null, kcal: o.p ? null : o.last.k, id: uuid(), results: o.p ? [o.p] : [], servings: o.p?.servings || [], sel: o.p ? 0 : -1, serv: null, qty: 0, est: false, tapped: true };
-    if (o.p) amount(r, o.p); else if (it?.kcal) r.kcal = it.kcal; else if (r.n && !r.unit) r.kcal = Math.round(r.kcal * r.n);
+    const r = draft(o), t = typed(), match = t.item && ownMatch(t.item.q, true).includes(o);
+    if (!valid(r)) { toast('Bitte eine Menge eintragen'); return; }
+    for (const [k, d] of drafts) if (k === id || !d.touched) drafts.delete(k);
     rows = [...(rows || []), r];
     if (match) { const all = window.FoodText.parse($('textarea').value).meal; if (all) meal = all; $('textarea').value = t.before; }
     render(); toast('Unten übernommen');
@@ -304,7 +320,7 @@ window.FoodText = (() => {
   box.addEventListener('submit', ev => { ev.preventDefault(); if (!busy) search($('textarea').value); });
   box.addEventListener('click', ev => {
     const t = ev.target.closest('button'); if (!t || busy) return;
-    if (t.dataset.ownId) tap(t.dataset.ownId);
+    if ('add' in t.dataset) tap(t.closest('.ownitem').dataset.ownId);
     else if (t.dataset.tab) { tab = t.dataset.tab; renderOwn(); }
     else if ('more' in t.dataset) { more = !more; renderOwn(); }
     else if (t.dataset.meal) { meal = t.dataset.meal; render(); }
@@ -312,7 +328,12 @@ window.FoodText = (() => {
     else if ('save' in t.dataset) save();
   });
   box.addEventListener('input', ev => {
-    const t = ev.target; if (t.matches('textarea')) { more = false; renderOwn(); return; }
+    const t = ev.target; if (t.matches('textarea')) { more = false; drafts.clear(); renderOwn(); return; }
+    if ('oq' in t.dataset) {
+      const el = t.closest('.ownitem'), r = drafts.get(el.dataset.ownId), v = Math.max(0, parseFloat(t.value.replace(',', '.')) || 0);
+      if (prod(r)) r.qty = v; else r.kcal = v;
+      r.touched = true; el.querySelector('[data-kcal]').textContent = fmt(kcal(r)) + ' kcal'; return;
+    }
     if (!t.closest('.food')) return;
     const r = rowOf(t), v = Math.max(0, parseFloat(t.value.replace(',', '.')) || 0);
     if ('qty' in t.dataset) { r.qty = v; r.est = false; t.closest('.food').querySelector('.behind')?.remove(); }
@@ -320,13 +341,17 @@ window.FoodText = (() => {
     t.closest('.food').querySelector('[data-kcal]').textContent = fmt(kcal(r)) + ' kcal'; totals();
   });
   box.addEventListener('change', async ev => {
-    const t = ev.target; if (!t.closest('.food')) return;
+    const t = ev.target;
+    if ('os' in t.dataset) { const r = drafts.get(t.closest('.ownitem').dataset.ownId); setServ(r, +t.value); r.touched = true; renderOwn(); return; }
+    if (!t.closest('.food')) return;
     const r = rowOf(t);
     if ('prod' in t.dataset) { r.picked = true; busy = true; render(); await choose(r, +t.value); busy = false; render(); }
     else if ('serv' in t.dataset) {
-      const g = grams(r); r.serv = r.servings[+t.value] || null; r.qty = r.serv ? 1 : r1(g); r.est = false; render();
+      setServ(r, +t.value); render();
     }
   });
+  // Enter im Mengenfeld der Liste übernimmt das Produkt, statt die Suche zu starten
+  box.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.matches('[data-oq]')) { ev.preventDefault(); if (!busy) tap(ev.target.closest('.ownitem').dataset.ownId); } });
   addEventListener('yazio-connection', () => { render(); loadHistory(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) loadHistory(); });
   render(); loadHistory();
