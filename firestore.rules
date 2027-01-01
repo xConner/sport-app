@@ -4,5 +4,28 @@ service cloud.firestore {
     match /users/{uid}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
+
+    // Garmin-Uhr (uhr/): Sie hat kein Konto. Ihr 16-stelliger Zufallscode ist der Zugang, nachdem der Besitzer ihn
+    // in der Sport-App verbunden hat. Damit kann sie nur ihren Stand lesen und eigene Sätze schreiben.
+    match /watch/{key} {
+      allow get: if true;
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid && key.matches('^[A-HJ-NP-Z2-9]{16}$');
+      allow update: if request.auth != null && resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
+    }
+    match /users/{uid}/entries/{id} {
+      function fromWatch() {
+        let e = request.resource.data;
+        return e.watch is string && e.watch.matches('^[A-HJ-NP-Z2-9]{16}$')
+          && get(/databases/$(database)/documents/watch/$(e.watch)).data.uid == uid
+          && e.id == id && id.matches('^uhr-[A-Z2-9]{6}-[0-9]+$')
+          && e.keys().hasOnly(['id', 'date', 'time', 'pullups', 'pushups', 'km', 'pullups0', 'pushups0', 'muscleups', 'note', 'updatedAt', 'deleted', 'watch', 'wseq'])
+          && e.date is string && e.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && e.time is string && e.time.matches('^[0-9]{2}:[0-9]{2}$')
+          && e.pullups is int && e.pushups is int && e.km == 0 && e.get('pullups0', 0) is int && e.get('pushups0', 0) is int && e.get('muscleups', 0) is int
+          && e.note == 'Uhr' && e.updatedAt is int && e.deleted is bool && e.wseq is int;
+      }
+      allow create: if fromWatch();
+      allow update: if fromWatch() && resource.data.watch == request.resource.data.watch;
+    }
   }
 }

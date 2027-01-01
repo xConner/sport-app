@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '0.19.1';
+const VERSION = '0.20';
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -600,6 +600,16 @@ window.SportStore = {
     try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {}
   },
   toast: (...a) => toast(...a),
+  // Stand für die Uhr (uhr/source/Cloud.mc). Reihenfolge der Listen wie dort EX_…, Laufen in Metern.
+  watchState(key) {
+    const s = db.settings, st = stats(), ks = ['pullups', 'pushups', 'pullups0', 'pushups0', 'muscleups', 'km'];
+    const num = d => +d.replaceAll('-', ''), list = f => ks.map(k => Math.round(f(st.per[k]) * (k === 'km' ? 1000 : 1))).join(',');
+    let seq = 0; // höchste Nummer der Uhr, die hier schon mitzählt (auch gelöschte Sätze)
+    for (const e of Object.values(db.entries)) if (e.watch === key) seq = Math.max(seq, e.wseq || 0);
+    return { seq, day: num(todayStr()), start: num(s.start), end: num(s.end), kg: fmtKm(+s.kg || 0),
+      g: list(p => p.goal), t: list(p => p.total), d: list(p => p.today) };
+  },
+  show: v => show(v),
   // Lauf mit fester id eintragen (Garmin), damit derselbe Lauf nie doppelt zählt
   addRun({ id, date, time, km, note }) {
     db.entries[id] = { id, date, time, pullups: 0, pushups: 0, km: round2(km), note, updatedAt: Date.now(), deleted: false };
