@@ -27,6 +27,13 @@
     <div id="progress" class="cards"></div>
     <div id="garmin" class="yazio" hidden></div>
     <div id="yazio" class="yazio" hidden></div>
+    <form id="yazioadd" class="custom yazio" hidden autocomplete="off">
+      <label>Essen in Yazio eintragen
+        <textarea rows="2" placeholder="z. B. 300 g Skyr, 2 Laugenstangen, Mensa Curry 750 kcal" required></textarea>
+      </label>
+      <button type="submit" class="wide" data-go>Suchen</button>
+      <div data-out></div>
+    </form>
 
     <h2>Schnell eintragen</h2>
     <div id="presets" class="presets"></div>
@@ -288,6 +295,7 @@
 <script src="mensa.js"></script>
 <script src="yazio-config.js"></script>
 <script src="yazio.js"></script>
+<script src="yazio-add.js"></script>
 <script src="garmin-config.js"></script>
 <script src="garmin.js"></script>
 <script type="module" src="sync.js"></script>
