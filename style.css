@@ -194,3 +194,7 @@ dialog h3 { margin: 0; }
 .food .amt { display: grid; grid-template-columns: 110px 1fr; gap: 8px; align-items: center; }
 .food .hint { margin: 0; }
 #yazioadd [data-save] { margin-top: 12px; }
+.ownitem { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; margin-top: 6px; padding: 10px 12px; text-align: left; font-weight: 500; }
+.ownitem span { overflow-wrap: anywhere; }
+.ownitem small { color: var(--muted); font-weight: 400; }
+.ownitem > small { white-space: nowrap; font-variant-numeric: tabular-nums; }
