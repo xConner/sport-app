@@ -7,7 +7,7 @@ window.FoodText = (() => {
   const UNITS = [
     [/^(g|gr|gramm)$/, { f: 1 }], [/^(kg|kilo|kilogramm)$/, { f: 1000 }], [/^(ml|milliliter)$/, { f: 1 }], [/^(cl)$/, { f: 10 }], [/^(l|liter)$/, { f: 1000 }],
     [/^(el|esslöffel)$/, { s: 'tablespoon', d: 15 }], [/^(tl|teelöffel)$/, { s: 'teaspoon', d: 5 }],
-    [/^scheiben?$/, { s: 'slice', d: 40 }], [/^(stück|stücke|stk\.?|st\.)$/, { s: 'piece' }], [/^(tassen?|becher)$/, { s: 'cup', d: 200 }],
+    [/^scheiben?$/, { s: 'slice', d: 40 }], [/^(stück|stücke|stk\.?|st\.)$/, { s: 'piece' }], [/^tassen?$/, { s: 'cup', d: 200 }], [/^becher$/, { s: 'beaker', d: 200 }],
     [/^(glas|gläser)$/, { s: 'glass', d: 200 }], [/^(portion|portionen|teller)$/, { s: 'portion' }], [/^riegel$/, { s: 'bar', keep: true }],
     [/^(packung|packungen|pck\.?|tüten?)$/, { s: 'package' }], [/^dosen?$/, { s: 'can', d: 330 }], [/^flaschen?$/, { s: 'bottle', d: 500 }],
   ];
@@ -62,7 +62,13 @@ window.FoodText = (() => {
   const Y = window.Yazio, box = document.querySelector('#yazioadd'); if (!Y || !box) return;
   const LKEY = 'sporttracker.yazio.learned';
   const MEALS = { breakfast: 'Frühstück', lunch: 'Mittag', dinner: 'Abend', snack: 'Snack' };
-  const SERV = { bar: 'Riegel', bottle: 'Flasche', can: 'Dose', cup: 'Tasse/Becher', each: 'Stück', glass: 'Glas', package: 'Packung', piece: 'Stück', portion: 'Portion', slice: 'Scheibe', tablespoon: 'EL', tablet: 'Tablette', teaspoon: 'TL' };
+  const PIECE = ['piece', 'each', 'whole', 'egg', 'fruit', 'bar'];
+  const SAME = { piece: PIECE, portion: ['portion', 'plate'], cup: ['cup', 'beaker'], beaker: ['beaker', 'cup'] };
+  const SIZE = { small: 'klein', medium: 'mittel', regular: '', large: 'groß', extralarge: 'sehr groß' };
+  // Yazio hängt Größen an: "fruit.regular", "slice.medium"
+  const kind = s => String(s.serving).split('.')[0];
+  const servName = s => { const [k, z] = String(s.serving).split('.'); return [SERV[k] || k, z ? SIZE[z] ?? z : ''].filter(Boolean).join(' '); };
+  const SERV = { whole: 'Stück', egg: 'Ei', fruit: 'Frucht', beaker: 'Becher', plate: 'Teller', handful: 'Handvoll', scoop: 'Messlöffel', bar: 'Riegel', bottle: 'Flasche', can: 'Dose', cup: 'Tasse', each: 'Stück', glass: 'Glas', package: 'Packung', piece: 'Stück', portion: 'Portion', slice: 'Scheibe', tablespoon: 'EL', tablet: 'Tablette', teaspoon: 'TL' };
   const $ = s => box.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = n => Math.round(n).toLocaleString('de-DE');
@@ -90,15 +96,15 @@ window.FoodText = (() => {
   }
   // Menge aus dem Text auf das Produkt übertragen; r.est = Hinweis, dass die Menge nur geschätzt ist
   function amount(r, p) {
-    const n = r.n ?? 1, u = r.unit, find = (...k) => r.servings.find(s => k.includes(s.serving));
+    const n = r.n ?? 1, u = r.unit, find = (...ks) => { for (const k of ks) { const c = r.servings.filter(x => kind(x) === k); if (c.length) return c.find(x => !/\.(small|large|extralarge)/.test(x.serving)) || c[0]; } };
     r.serv = null; r.est = false;
     if (u?.f) { r.qty = r.n * u.f; return; }
     const l = learned()[key(r.q)];
     if (!u && l?.each > 0 && l.id === p.product_id) { r.qty = r1(n * l.each); return; }
-    const s = u ? find(...(u.s === 'piece' ? ['piece', 'each'] : [u.s])) : find('piece', 'each', 'bar', 'portion', 'slice', 'glass', 'cup', 'can', 'bottle', 'package') || r.servings[0];
+    const s = u ? find(...(SAME[u.s] || [u.s])) : find(...PIECE, 'portion', 'plate', 'slice', 'glass', 'cup', 'beaker', 'can', 'bottle', 'package');
     if (s) { r.serv = s; r.qty = n; r.est = r.n == null; return; }
     r.est = true;
-    r.qty = r1(n * (u?.d || (p.serving && !/^(g|ml|gram)$/i.test(p.serving) && p.amount > 0 && p.serving_quantity > 0 ? p.amount / p.serving_quantity : 100)));
+    r.qty = r1(n * (u?.d || (p.serving && !/^(g|ml|gram|milliliter|tablespoon|teaspoon)\b/i.test(p.serving) && p.amount > 0 && p.serving_quantity > 0 ? p.amount / p.serving_quantity : 100)));
   }
 
   async function search(text) {
@@ -162,7 +168,7 @@ window.FoodText = (() => {
       <div class="top2"><span class="n">${esc(r.q)}</span><span class="p" data-kcal>${fmt(kcal(r))} kcal</span><button type="button" data-del aria-label="${esc(r.q)} entfernen">✕</button></div>
       ${r.results.length ? `<select data-prod aria-label="Produkt für ${esc(r.q)}">${opts}<option value="-1" ${r.sel < 0 ? 'selected' : ''}>Nur kcal eintragen</option></select>` : r.kcal ? '' : '<p class="hint">In Yazio nicht gefunden. Trag die kcal selbst ein oder ändere oben den Text.</p>'}
       ${p ? `<div class="amt"><input type="number" inputmode="decimal" min="0" step="any" data-qty value="${r.qty}" aria-label="Menge">
-        <select data-serv aria-label="Einheit"><option value="-1">${esc(unit)}</option>${r.servings.map((s, j) => `<option value="${j}" ${r.serv === s ? 'selected' : ''}>${esc(SERV[s.serving] || s.serving)} (${r1(s.amount)} ${esc(unit)})</option>`).join('')}</select></div>
+        <select data-serv aria-label="Einheit"><option value="-1">${esc(unit)}</option>${r.servings.map((s, j) => `<option value="${j}" ${r.serv === s ? 'selected' : ''}>${esc(servName(s))} (${r1(s.amount)} ${esc(unit)})</option>`).join('')}</select></div>
         ${r.est ? '<p class="hint behind">Menge geschätzt, bitte prüfen</p>' : ''}`
       : `<div class="amt"><input type="number" inputmode="decimal" min="0" step="any" data-k value="${r.kcal || ''}" placeholder="kcal" aria-label="Kalorien"><span class="hint">kcal gesamt</span></div>`}
     </div>`;
