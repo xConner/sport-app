@@ -5,7 +5,7 @@
 (() => {
   const PROXY = window.GARMIN_PROXY || null;
   const KKEY = 'sporttracker.garmin.key', TKEY = 'sporttracker.garmin.token', DKEY = 'sporttracker.garmin.data';
-  const BACKFILL_DAYS = 60, WINDOW = 28, PAGE = 50, EVERY = 10 * 60000, COOLDOWN = 30 * 60000;
+  const BACKFILL_DAYS = 60, WINDOW = 28, PAGE = 50, EVERY = 10 * 60000, QUICK = 30000, COOLDOWN = 30 * 60000;
   const $ = s => document.querySelector(s);
   const pad = n => String(n).padStart(2, '0');
   const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -59,6 +59,7 @@
     steps: n(r.movement?.steps?.value), goal: n(r.movement?.steps?.goal),
     kcal: n(r.calories?.burnedTotal), active: n(r.calories?.burnedActive),
     bbMax: n(r.bodyBattery?.maxValue), bbMin: n(r.bodyBattery?.minValue), stress: r.stress?.avgLevel > 0 ? r.stress.avgLevel : undefined,
+    upto: String(r.wellnessChronology?.endTimestampLocal || '').slice(0, 16) || undefined, // bis hierhin hat Garmin Daten von der Uhr
   });
   const mapSleep = r => clean({ sleep: r.sleepTimeSeconds > 0 ? r.sleepTimeSeconds : undefined, score: n(r.sleepScores?.overall?.value) });
   const mapAct = a => clean({
@@ -66,6 +67,20 @@
     m: a.distance > 0 ? Math.round(a.distance) : undefined, s: a.duration > 0 ? Math.round(a.duration) : undefined,
     hr: a.averageHR > 0 ? Math.round(a.averageHR) : undefined, kcal: a.calories > 0 ? Math.round(a.calories) : undefined,
   });
+
+  // Tage sofort speichern: So kommen die Schritte auch an, wenn danach ein anderer Abruf scheitert
+  function saveDays(days) {
+    const now = Date.now();
+    for (const [d, v] of Object.entries(days)) { const m = month(d.slice(0, 7)); m.days[d] = { ...m.days[d], ...v }; m.at = now; }
+    set(DKEY, data); window.dispatchEvent(new Event('garmin-changed')); render();
+  }
+  // Nur die Werte von heute: ein einziger Abruf, darum darf er oft laufen
+  async function pullToday() {
+    const today = iso(new Date()), days = {};
+    for (const r of rows(await api('/days', { startDate: today, endDate: today }))) if (r.calendarDate) days[r.calendarDate] = mapDay(r);
+    lastQuick = Date.now();
+    saveDays(days);
+  }
 
   async function pull() {
     const today = iso(new Date());
@@ -75,6 +90,7 @@
     for (let a = from; a <= today; a = plus(a, WINDOW)) {
       const range = { startDate: a, endDate: [plus(a, WINDOW - 1), today].sort()[0] };
       for (const r of rows(await api('/days', range))) if (r.calendarDate) days[r.calendarDate] = mapDay(r);
+      saveDays(days);
       // Schlaf ist Beiwerk: fehlt er, sollen Schritte und Aktivitäten trotzdem ankommen
       try {
         for (const r of rows(await api('/sleep', range))) {
@@ -101,13 +117,15 @@
     window.dispatchEvent(new Event('garmin-changed'));
   }
 
-  let running = null, error = null, pauseUntil = 0;
+  let running = null, error = null, pauseUntil = 0, lastQuick = 0;
   function refresh(force = false) {
     if (!PROXY || !get(KKEY) || !navigator.onLine) return Promise.resolve();
     if (running) return running;
-    if (!force && (Date.now() < pauseUntil || Date.now() - data.last < EVERY)) return Promise.resolve();
+    // Alles höchstens alle 10 Minuten, die Werte von heute bei jedem Öffnen (nach dem Sync der Uhr sollen sie sofort stimmen)
+    const full = force || Date.now() - data.last >= EVERY;
+    if (!force && (Date.now() < pauseUntil || (!full && Date.now() - lastQuick < QUICK))) return Promise.resolve();
     running = (async () => {
-      try { await pull(); error = null; }
+      try { if (full) { await pull(); lastQuick = Date.now(); } else await pullToday(); error = null; }
       catch (e) {
         console.warn('garmin', e); error = e.kind ? e.message : 'Garmin gerade nicht erreichbar.';
         pauseUntil = Date.now() + (e.kind ? COOLDOWN : 60000);
@@ -130,6 +148,8 @@
     const at = Math.max(0, ...Object.values(data.months).map(m => m.at || 0)); if (!at) return '';
     const d = new Date(at); return `Stand ${iso(d) === iso(new Date()) ? '' : label(iso(d)) + ' '}${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };
+  // Zeitpunkt der letzten Uhrdaten, sonst der des Abrufs
+  const fresh = v => v.upto ? `Uhrdaten bis ${v.upto.slice(11)}` : stand();
   const bodyLine = v => [
     v.sleep && `<span>Schlaf <b>${hm(v.sleep)}</b> h${isNum(v.score) ? ` (${num(v.score)} Punkte)` : ''}</span>`,
     v.rhr && `<span>Ruhepuls <b>${num(v.rhr)}</b></span>`,
@@ -137,12 +157,13 @@
     v.stress && `<span>Stress <b>${num(v.stress)}</b></span>`,
     v.active && `<span>Aktiv <b>${num(v.active)}</b> kcal</span>`,
   ].filter(Boolean).join('');
-  function stepCard(v, withStand = true) {
+  function stepCard(v, withButton = true) {
     const pct = v.goal ? Math.min(v.steps / v.goal, 1) * 100 : 0;
     return `<div class="card" style="--c:var(--steps)">
       <div class="head"><span class="name">Schritte</span><span class="nums"><b>${isNum(v.steps) ? num(v.steps) : '–'}</b>${v.goal ? ` / ${num(v.goal)}` : ''}</span></div>
       ${v.goal ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
-      <div class="sub">${bodyLine(v)}${withStand ? `<span>${stand()}</span>` : ""}</div></div>`;
+      <div class="sub">${bodyLine(v)}<span>${fresh(v)}</span></div>
+      ${withButton && get(KKEY) ? `<button type="button" class="garminsync small"${running ? ' disabled' : ''}>${running ? 'Wird geladen …' : 'Aktualisieren'}</button>` : ''}</div>`;
   }
   function renderToday() {
     const box = $('#garmin'), v = day(iso(new Date()));
@@ -182,8 +203,9 @@
   }
   function renderTab() {
     const conn = !!get(KKEY), v = day(iso(new Date())), list = acts(), box = $('#garminview');
-    const head = `<div class="mensa-head"><span class="hint">${running ? 'Garmin wird geladen …' : stand()}</span>${conn ? `<button type="button" id="garminsync"${running ? ' disabled' : ''}>Aktualisieren</button>` : ''}</div>
-      ${error ? `<p class="hint behind">${esc(error)}</p>` : ''}`;
+    const head = `<div class="mensa-head"><span class="hint">${running ? 'Garmin wird geladen …' : stand()}</span>${conn ? `<button type="button" class="garminsync"${running ? ' disabled' : ''}>Aktualisieren</button>` : ''}</div>
+      ${error ? `<p class="hint behind">${esc(error)}</p>` : ''}
+      ${!conn && PROXY && hasData() ? '<p class="hint">Dieses Gerät zeigt nur, was ein anderes Gerät geholt hat. Damit es selbst aktualisiert, füg unter „Mehr“ auch hier einen Garmin-Schlüssel ein.</p>' : ''}`;
     if (!hasData()) {
       box.innerHTML = head + `<div class="card"><p>${conn ? (running ? 'Die letzten 60 Tage werden geholt.' : 'Noch keine Garmin-Daten da.') : 'Hier erscheinen deine Schritte, dein Schlaf und deine Aktivitäten, sobald Garmin verbunden ist.'}</p>
         ${conn ? '' : '<button type="button" class="primary" id="garmingo">Garmin verbinden</button>'}</div>`;
@@ -217,7 +239,7 @@
 
   document.addEventListener('click', ev => {
     const t = ev.target;
-    if (t.id === 'garminsync') refresh(true);
+    if (t.closest('.garminsync')) refresh(true);
     if (t.id === 'garminmore') { shown += 15; renderTab(); }
     if (t.id === 'garmingo') { $('.tabs button[data-view="settings"]').click(); $('#garminhead').scrollIntoView(); }
     if (t.closest('.tabs button[data-view="garmin"], .tabs button[data-view="today"]')) refresh();
