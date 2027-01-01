@@ -29,6 +29,22 @@ enum {
     EX_COUNT
 }
 
+// Essen von heute aus Yazio, sum["f"]: kommt fertig aus der Sport-App, null = Yazio ist dort nicht verbunden.
+(:background, :glance)
+enum {
+    F_DAY,
+    F_HM, // Uhrzeit des Standes
+    F_KCAL,
+    F_KCAL_GOAL,
+    F_PROTEIN,
+    F_PROTEIN_GOAL,
+    F_CARB,
+    F_CARB_GOAL,
+    F_FAT,
+    F_FAT_GOAL,
+    F_COUNT
+}
+
 // Gespeichert werden:
 //   key    Code dieser Uhr, linked = die Sport-App kennt ihn
 //   ops    Vorgänge, die noch nicht gesendet oder noch nicht im Stand der Sport-App enthalten sind
@@ -58,6 +74,10 @@ module Data {
 
     function sum() as Dictionary? {
         return Application.Storage.getValue("sum") as Dictionary?;
+    }
+
+    function food(sum as Dictionary?) as Array<Number>? {
+        return sum == null ? null : sum["f"] as Array<Number>?;
     }
 
     function today() as Number {

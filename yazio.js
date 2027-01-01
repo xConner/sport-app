@@ -75,7 +75,7 @@
     loading = true;
     try {
       const s = await api(`/user/widgets/daily-summary?date=${day}`);
-      if (s) { cache[day] = summarize(s); for (const k of Object.keys(cache)) if (k < iso(new Date(Date.now() - 14 * 864e5))) delete cache[k]; set(CKEY, cache); renderCard(cache[day]); }
+      if (s) { cache[day] = summarize(s); for (const k of Object.keys(cache)) if (k < iso(new Date(Date.now() - 14 * 864e5))) delete cache[k]; set(CKEY, cache); renderCard(cache[day]); dispatchEvent(new Event('yazio-changed')); }
     } catch (e) { console.warn('yazio', e); if (!cache[day]) $('#yazio').innerHTML = `<div class="card"><span class="hint">Yazio: ${e.message}</span></div>`; }
     finally { loading = false; }
   }
@@ -96,11 +96,18 @@
     catch (e) { f.password.value = ''; window.SportStore?.toast(e.message); }
     finally { btn.disabled = false; }
   });
-  $('#yazioout').addEventListener('click', () => { set(TKEY, null); set(CKEY, null); renderSettings(); renderCard(); });
+  $('#yazioout').addEventListener('click', () => { set(TKEY, null); set(CKEY, null); renderSettings(); renderCard(); dispatchEvent(new CustomEvent('yazio-changed', { detail: 'off' })); });
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
   addEventListener('online', refresh);
   document.addEventListener('click', ev => { if (ev.target.closest('.tabs button[data-view="today"]')) refresh(); });
-  window.Yazio = { api, send, refresh, connected: () => !!(PROXY && get(TKEY)) };
+  // Für die Uhr: Tag, Uhrzeit, kcal, Ziel, Eiweiß, Ziel, Kohlenhydrate, Ziel, Fett, Ziel (uhr/source/Data.mc: F_…).
+  // null, wenn dieses Gerät nichts von heute weiß.
+  function watchState() {
+    const day = iso(new Date()), d = get(TKEY) && (get(CKEY) || {})[day]; if (!d) return null;
+    const t = new Date(d.at), perKcal = d.unit === 'kj' ? 4.184 : 1;
+    return [day.replaceAll('-', ''), t.getHours() * 100 + t.getMinutes(), d.kcal / perKcal, d.goal / perKcal, d.protein, d.gProtein, d.carb, d.gCarb, d.fat, d.gFat].map(n => Math.round(+n)).join(',');
+  }
+  window.Yazio = { watchState, api, send, refresh, connected: () => !!(PROXY && get(TKEY)) };
   renderSettings(); refresh();
 })();

@@ -122,3 +122,12 @@ function staysLinkedWithoutInternet(logger as Test.Logger) as Boolean {
     Application.Storage.clearValues();
     return ok;
 }
+
+(:test)
+function parsesFood(logger as Test.Logger) as Boolean {
+    var f = {"uid" => {"stringValue" => "me"}, "t" => {"stringValue" => "1,2,3,4,5,6"}} as Dictionary;
+    var none = Data.food(new TestCloud().parse(f));
+    f["food"] = {"stringValue" => "20270111,1405,1850,2900,90,150,210,350,55,80"};
+    var food = Data.food(new TestCloud().parse(f));
+    return none == null && food != null && food[F_HM] == 1405 && food[F_KCAL_GOAL] == 2900 && food[F_FAT_GOAL] == 80;
+}
