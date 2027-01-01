@@ -103,9 +103,8 @@ class Cloud {
     }
 
     function onSum(code as Number, data as Dictionary or String or Null) as Void {
-        if (code == 404) {
-            Data.set("linked", false); // noch nicht oder nicht mehr verbunden
-        }
+        // 404 kommt auch, wenn das Handy kein Internet hat. Darum bleibt eine verbundene Uhr verbunden,
+        // sonst ließe sich unterwegs nichts eintragen.
         var sum = code == 200 && data instanceof Dictionary ? parse(data["fields"] as Dictionary?) : null;
         if (sum == null) {
             finish(code == 200 ? -1 : code);

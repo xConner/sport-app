@@ -108,3 +108,17 @@ function parsesSum(logger as Test.Logger) as Boolean {
         "g" => {"stringValue" => "4500,15000,0,0,0,300000"}, "t" => {"stringValue" => "1,2,3,4,5,6"}, "d" => {"stringValue" => "0,0,0,0,0,3200"}});
     return s != null && s["seq"] == 7 && (s["g"] as Array)[5] == 300000 && (s["t"] as Array)[0] == 1 && (s["d"] as Array)[5] == 3200;
 }
+
+// Handy ohne Internet: Die Uhr muss benutzbar bleiben und nichts verlieren.
+(:test)
+function staysLinkedWithoutInternet(logger as Test.Logger) as Boolean {
+    Application.Storage.clearValues();
+    Data.set("linked", true);
+    Sets.add(EX_PULL, 5);
+    var c = new TestCloud();
+    c.onSum(404, null);
+    c.onSent(404, null);
+    var ok = Data.get("linked", false) && Data.unsent().size() == 1 && c.error == 404;
+    Application.Storage.clearValues();
+    return ok;
+}
