@@ -1,10 +1,10 @@
 'use strict';
 // Garmin-Daten (nur lesen) über Garmins offizielle Personal API: Schritte, Schlaf, Puls, Body Battery, Aktivitäten.
-// Der persönliche Schlüssel bleibt nur auf diesem Gerät. Die abgeholten Werte werden lokal gespeichert und
+// Der persönliche Schlüssel bleibt auf diesem Gerät, außer Conner gibt ihn für alle seine Geräte frei (users/{uid}/meta/garmin). Die abgeholten Werte werden lokal gespeichert und
 // über sync.js ins eigene Konto gelegt (users/{uid}/garmin/{JJJJ-MM}), damit sie auf allen Geräten sichtbar sind.
 (() => {
   const PROXY = window.GARMIN_PROXY || null;
-  const KKEY = 'sporttracker.garmin.key', TKEY = 'sporttracker.garmin.token', DKEY = 'sporttracker.garmin.data';
+  const KKEY = 'sporttracker.garmin.key', SKEY = 'sporttracker.garmin.shared', TKEY = 'sporttracker.garmin.token', DKEY = 'sporttracker.garmin.data';
   const BACKFILL_DAYS = 60, WINDOW = 28, PAGE = 50, EVERY = 10 * 60000, QUICK = 30000, COOLDOWN = 30 * 60000;
   const $ = s => document.querySelector(s);
   const pad = n => String(n).padStart(2, '0');
@@ -32,7 +32,7 @@
   /* ---------- Abruf ---------- */
   const fail = (msg, kind) => Object.assign(new Error(msg), { kind });
   async function exchange(key) {
-    const r = await fetch(PROXY + '/token', { method: 'POST', headers: { Authorization: 'ApiKey ' + key } });
+    const r = await fetch(PROXY + '/token', { method: 'POST', headers: { Authorization: 'ApiKey ' + key }, signal: AbortSignal.timeout(20000) });
     if ([400, 401, 403].includes(r.status)) throw fail('Garmin nimmt den Schlüssel nicht an. Er ist falsch oder abgelaufen.', 'key');
     if (r.status === 429) throw fail('Garmin bremst gerade. Später geht es weiter.', 'rate');
     if (!r.ok) throw fail('Garmin nicht erreichbar (' + r.status + ')');
@@ -45,7 +45,7 @@
     const key = get(KKEY); if (!key) throw fail('Nicht verbunden', 'key');
     const tok = get(TKEY);
     const t = tok && tok.until > Date.now() ? tok.t : await exchange(key);
-    const r = await fetch(`${PROXY}${path}?${new URLSearchParams(params)}`, { headers: { Authorization: 'Bearer ' + t } });
+    const r = await fetch(`${PROXY}${path}?${new URLSearchParams(params)}`, { headers: { Authorization: 'Bearer ' + t }, signal: AbortSignal.timeout(20000) });
     if (r.status === 401 && retry) { set(TKEY, null); return api(path, params, false); }
     if (r.status === 429) throw fail('Garmin bremst gerade. Später geht es weiter.', 'rate');
     if (!r.ok) throw fail('Garmin nicht erreichbar (' + r.status + ')');
@@ -192,10 +192,13 @@
       <div class="sub">${bodyLine(v)}<span>${fresh(v)}</span></div>
       ${withButton && get(KKEY) ? `<button type="button" class="garminsync small"${running ? ' disabled' : ''}>${running ? 'Wird geladen …' : 'Aktualisieren'}</button>` : ''}</div>`;
   }
+  const noKey = () => PROXY && !get(KKEY) && hasData();
+  const NOKEY = `<p class="hint behind">Dieses Gerät holt keine neuen Garmin-Werte, du siehst den letzten Stand vom anderen Gerät. Tippe dort unter „Mehr“ bei Garmin auf „Auf allen meinen Geräten nutzen“ oder verbinde Garmin auch hier.</p>
+    <button type="button" class="small garmingo">Hier verbinden</button>`;
   function renderToday() {
     const box = $('#garmin'), v = day(iso(new Date()));
-    box.hidden = !v && !error;
-    if (!box.hidden) box.innerHTML = (v ? stepCard(v) : '') + (error ? `<p class="hint">${esc(error)}</p>` : '');
+    box.hidden = !v && !error && !noKey();
+    if (!box.hidden) box.innerHTML = (v ? stepCard(v) : '') + (error ? `<p class="hint">${esc(error)}</p>` : '') + (noKey() ? NOKEY : '');
   }
   function chart() {
     const today = iso(new Date()), list = Array.from({ length: 14 }, (_, i) => plus(today, i - 13)).map(d => ({ d, v: day(d) || {} }));
@@ -233,10 +236,10 @@
     const conn = !!get(KKEY), v = day(iso(new Date())), list = acts(), hand = byHand(), box = $('#garminview');
     const head = `<div class="mensa-head"><span class="hint">${running ? 'Garmin wird geladen …' : stand()}</span>${conn ? `<button type="button" class="garminsync"${running ? ' disabled' : ''}>Aktualisieren</button>` : ''}</div>
       ${error ? `<p class="hint behind">${esc(error)}</p>` : ''}
-      ${!conn && PROXY && hasData() ? '<p class="hint">Dieses Gerät zeigt nur, was ein anderes Gerät geholt hat. Damit es selbst aktualisiert, füg unter „Mehr“ auch hier einen Garmin-Schlüssel ein.</p>' : ''}`;
+      ${noKey() ? NOKEY : ''}`;
     if (!hasData()) {
       box.innerHTML = head + `<div class="card"><p>${conn ? (running ? 'Die letzten 60 Tage werden geholt.' : 'Noch keine Garmin-Daten da.') : 'Hier erscheinen deine Schritte, dein Schlaf und deine Aktivitäten, sobald Garmin verbunden ist.'}</p>
-        ${conn ? '' : '<button type="button" class="primary" id="garmingo">Garmin verbinden</button>'}</div>`;
+        ${conn ? '' : '<button type="button" class="primary garmingo">Garmin verbinden</button>'}</div>`;
       return;
     }
     box.innerHTML = head + (v ? `<h2>Heute</h2>${stepCard(v, false)}` : '') + chart()
@@ -247,10 +250,21 @@
     const conn = !!get(KKEY);
     $('#garminform').hidden = conn || !PROXY; $('#garminconn').hidden = !conn;
     $('#garminstatus').textContent = !PROXY ? 'Die Garmin-Anbindung wird gerade eingerichtet.'
-      : conn ? (error || 'Verbunden. Schritte, Schlaf und Aktivitäten werden beim Öffnen der App geholt.')
-      : 'Lies deine eigenen Garmin-Daten über Garmins offizielle persönliche Schnittstelle. Der Schlüssel bleibt nur auf diesem Gerät. Die Werte selbst landen in deinem Konto und erscheinen auf allen Geräten.';
+      : conn ? (error || (get(SKEY) ? 'Auf allen deinen Geräten verbunden' : 'Nur auf diesem Gerät verbunden') + '. Schritte, Schlaf und Aktivitäten werden beim Öffnen der App geholt.')
+      : 'Lies deine eigenen Garmin-Daten über Garmins offizielle persönliche Schnittstelle. Die Werte landen in deinem Konto und erscheinen auf allen Geräten.';
+    $('#garminshare').hidden = $('#garminsharehint').hidden = !!get(SKEY);
   }
   function render() { renderToday(); renderTab(); renderSettings(); }
+
+  // Schlüssel fürs eigene Konto freigeben bzw. dort löschen (null); saveKey kommt von sync.js, sobald jemand angemeldet ist
+  async function share(key) {
+    const save = window.GarminStore.saveKey;
+    if (!save) { window.SportStore.toast('Melde dich erst unter „Konto & Sync“ an'); return false; }
+    if (!navigator.onLine) { window.SportStore.toast('Dafür brauchst du Internet'); return false; }
+    try { await save(key); set(SKEY, key ? true : null); render(); return true; }
+    catch (e) { console.warn('garmin key', e); window.SportStore.toast('Speichern im Konto hat nicht geklappt'); return false; }
+  }
+  $('#garminshare').addEventListener('click', async () => { if (await share(get(KKEY))) window.SportStore.toast('Garmin läuft jetzt auf allen deinen Geräten'); });
 
   $('#garminform').addEventListener('submit', async ev => {
     ev.preventDefault();
@@ -259,17 +273,20 @@
       if (!/^\S+$/.test(key)) throw fail('Bitte den ganzen Schlüssel einfügen');
       await exchange(key); set(KKEY, key); f.key.value = ''; error = null; pauseUntil = 0;
       window.SportStore.toast('Garmin verbunden, Daten werden geholt'); render();
+      if (f.share.checked) await share(key);
       await refresh(true);
     } catch (e) { window.SportStore.toast(e.kind ? e.message : 'Verbindung fehlgeschlagen: ' + e.message); }
     finally { btn.disabled = false; }
   });
-  $('#garminout').addEventListener('click', () => { set(KKEY, null); set(TKEY, null); error = null; render(); window.SportStore.toast('Garmin getrennt'); });
+  $('#garminout').addEventListener('click', async () => {
+    if (get(SKEY) && !await share(null)) return; // sonst käme der Schlüssel aus dem Konto gleich zurück
+    set(KKEY, null); set(TKEY, null); error = null; render(); window.SportStore.toast('Garmin getrennt'); });
 
   document.addEventListener('click', ev => {
     const t = ev.target;
     if (t.closest('.garminsync')) refresh(true);
     if (t.id === 'garminmore') { shown += 15; renderTab(); }
-    if (t.id === 'garmingo') { $('.tabs button[data-view="settings"]').click(); $('#garminhead').scrollIntoView(); }
+    if (t.closest('.garmingo')) { $('.tabs button[data-view="settings"]').click(); $('#garminhead').scrollIntoView(); }
     if (t.closest('.tabs button[data-view="garmin"], .tabs button[data-view="today"]')) refresh();
     const add = t.closest('[data-garmin-add]');
     if (add) {
@@ -290,6 +307,15 @@
 
   /* ---------- Schnittstelle für den Cloud-Sync (sync.js) ---------- */
   window.GarminStore = {
+    saveKey: null,
+    // Freigegebener Schlüssel aus dem Konto (null = dort gelöscht)
+    cloudKey(key) {
+      const mine = get(KKEY);
+      if (key && (!mine || get(SKEY)) && mine !== key) { set(KKEY, key); set(TKEY, null); error = null; pauseUntil = 0; }
+      if (key && get(KKEY) === key) set(SKEY, true);
+      if (!key && get(SKEY)) { set(KKEY, null); set(TKEY, null); set(SKEY, null); error = null; }
+      render(); refresh();
+    },
     get months() { return data.months; },
     // Der neuere Stand eines Monats gewinnt (jeder Abruf schließt die Lücke seit dem letzten, ein Monat ist also immer vollständig)
     mergeRemote(list) {

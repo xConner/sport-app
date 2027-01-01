@@ -69,6 +69,7 @@ async function start() {
     unsub.forEach(f => f()); unsub = [];
     user = u; settingsSeen = entriesSeen = false; show();
     Store.setCloudReady(!u);
+    if (window.GarminStore) window.GarminStore.saveKey = null;
     if (!u) return;
     status('Angemeldet, lade Daten …');
     unsub.push(F.onSnapshot(F.collection(fs, 'users', u.uid, 'entries'), { includeMetadataChanges: true }, snap => {
@@ -81,6 +82,11 @@ async function start() {
       if (d.exists() && !d.metadata.hasPendingWrites) Store.mergeRemote({ settings: settingsIn(d.data()) });
       if (!d.metadata.fromCache && !settingsSeen) { settingsSeen = true; push(); }
     }, () => {}));
+    const keyDoc = F.doc(fs, 'users', u.uid, 'meta', 'garmin');
+    if (window.GarminStore) window.GarminStore.saveKey = key => key ? F.setDoc(keyDoc, { key, updatedAt: Date.now() }) : F.deleteDoc(keyDoc);
+    unsub.push(F.onSnapshot(keyDoc, { includeMetadataChanges: true }, d => {
+      if (!d.metadata.fromCache && !d.metadata.hasPendingWrites) window.GarminStore?.cloudKey(d.exists() ? d.data().key : null);
+    }, e => console.warn('garmin key', e)));
     for (const m of Object.keys(garminAt)) delete garminAt[m];
     unsub.push(F.onSnapshot(F.collection(fs, 'users', u.uid, 'garmin'), snap => {
       for (const d of snap.docs) garminAt[d.id] = Math.max(garminAt[d.id] || 0, d.data().at || 0);

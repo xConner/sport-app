@@ -222,9 +222,14 @@
       <form id="garminform" class="row" hidden autocomplete="off">
         <p class="hint">1. <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noopener">Schlüssel bei Garmin erstellen</a> (kostenlos, Laufzeit am besten 1 Jahr). Garmin zeigt ihn nur einmal.<br>2. Kopieren und hier einfügen.</p>
         <input name="key" type="password" placeholder="Garmin-Schlüssel" aria-label="Garmin-Schlüssel" required autocomplete="off">
+        <label class="check"><input type="checkbox" name="share" checked> Auf allen meinen Geräten nutzen (Schlüssel wird in deinem Konto gespeichert, nur du kannst ihn lesen)</label>
         <button type="submit" class="primary">Mit Garmin verbinden</button>
       </form>
-      <div id="garminconn" hidden><button type="button" id="garminout">Garmin trennen</button></div>
+      <div id="garminconn" hidden>
+        <p class="hint" id="garminsharehint">Willst du Garmin auch am Handy oder auf anderen Geräten nutzen? Dann speichere den Schlüssel in deinem Konto. Nur du kannst ihn lesen.</p>
+        <button type="button" id="garminshare" class="primary">Auf allen meinen Geräten nutzen</button>
+        <button type="button" id="garminout" class="wide">Garmin trennen</button>
+      </div>
     </div>
 
     <h2>Yazio</h2>
