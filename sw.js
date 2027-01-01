@@ -1,5 +1,5 @@
 // Offline-Cache: App-Shell zuerst aus dem Cache, im Hintergrund aktualisieren.
-const CACHE = 'sport-v0.18.1';
+const CACHE = 'sport-v0.19';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'sync.js', 'mensa.js', 'yazio.js', 'yazio-add.js', 'yazio-config.js', 'garmin.js', 'garmin-config.js', 'firebase-config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 // cache: 'reload'/'no-cache' umgeht den Browser-Cache (GitHub Pages: 10 min), sonst mischen sich alte und neue Dateien
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });

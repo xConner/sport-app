@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '0.18.1';
+const VERSION = '0.19';
 
 /* ---------- Hilfen ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -606,6 +606,24 @@ window.SportStore = {
     persist(); return id;
   },
   removeEntry: id => deleteEntry(id),
+  // Garmin-Läufe automatisch übernehmen. updatedAt liegt absichtlich vor dem Lauf und ist auf jedem Gerät gleich:
+  // So gewinnt jede Änderung von Hand (auch das Entfernen) gegen die Automatik.
+  autoRuns(runs) {
+    const added = [];
+    for (const { id, date, time, km, note } of runs) {
+      const base = Date.parse(`${date}T${time}:00Z`) - 864e5, cur = db.entries[id];
+      if (!Number.isFinite(base)) continue;
+      // Vorhandene nur anpassen, wenn die Strecke in Garmin korrigiert und hier nichts von Hand geändert wurde
+      if (cur && (cur.deleted || cur.updatedAt - base >= 1000 || cur.km === round2(km))) continue;
+      db.entries[id] = { id, date, time, pullups: 0, pushups: 0, km: round2(km), note, updatedAt: cur ? cur.updatedAt + 1 : base, deleted: false };
+      if (!cur) added.push(db.entries[id]); else added.changed = true;
+    }
+    if (added.length || added.changed) persist();
+    return added;
+  },
+  // true, sobald der Stand aus der Cloud bekannt ist (oder niemand angemeldet ist). Vorher trägt die Automatik nichts ein.
+  cloudReady: false,
+  setCloudReady(v) { this.cloudReady = v; if (v) window.dispatchEvent(new Event('cloud-ready')); },
 };
 
 /* ---------- Start ---------- */

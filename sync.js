@@ -13,6 +13,7 @@ const settingsOut = s => ({ ...s, presets: JSON.stringify(s.presets || []) });
 const settingsIn = s => { try { return { ...s, presets: typeof s.presets === 'string' ? JSON.parse(s.presets) : s.presets }; } catch { const { presets, ...rest } = s; return rest; } };
 
 if (!firebaseConfig) {
+  Store.setCloudReady(true);
   status('Sync ist noch nicht eingerichtet. Deine Daten bleiben auf diesem Gerät.');
 } else {
   start().catch(e => { console.warn('sync', e); status(navigator.onLine ? 'Sync konnte nicht starten: ' + e.message : 'Offline – Sync startet, sobald du wieder online bist.'); });
@@ -29,6 +30,7 @@ async function start() {
   const fs = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) });
 
   let user = null, unsub = [], pushing = false, again = false;
+  let entriesSeen = false; // ebenso bei Einträgen: erst den Cloud-Stand kennen, dann hochladen
   let settingsSeen = false; // Einstellungen erst hochladen, wenn der Cloud-Stand bekannt ist (sonst überschreibt ein altes Gerät neuere)
 
   const show = () => {
@@ -43,7 +45,7 @@ async function start() {
     try {
       do {
         again = false;
-        const { entries, settings: pend } = Store.pending(), settings = settingsSeen ? pend : null;
+        const { entries: pendE, settings: pend } = Store.pending(), entries = entriesSeen ? pendE : [], settings = settingsSeen ? pend : null;
         if (!entries.length && !settings) break;
         status(`Synchronisiere ${entries.length} Änderung(en) …`);
         for (let i = 0; i < entries.length || (i === 0 && settings); i += 400) {
@@ -65,11 +67,14 @@ async function start() {
 
   A.onAuthStateChanged(auth, u => {
     unsub.forEach(f => f()); unsub = [];
-    user = u; settingsSeen = false; show();
+    user = u; settingsSeen = entriesSeen = false; show();
+    Store.setCloudReady(!u);
     if (!u) return;
     status('Angemeldet, lade Daten …');
-    unsub.push(F.onSnapshot(F.collection(fs, 'users', u.uid, 'entries'), snap => {
+    unsub.push(F.onSnapshot(F.collection(fs, 'users', u.uid, 'entries'), { includeMetadataChanges: true }, snap => {
       Store.mergeRemote({ entries: snap.docChanges().map(c => c.doc.data()) });
+      if (!entriesSeen && !snap.metadata.fromCache) { entriesSeen = true; Store.setCloudReady(true); }
+      if (!entriesSeen && !navigator.onLine) status('Offline – deine Einträge sind gespeichert und werden später synchronisiert.');
       push();
     }, e => status('Sync-Fehler: ' + e.message)));
     unsub.push(F.onSnapshot(F.doc(fs, 'users', u.uid, 'meta', 'settings'), { includeMetadataChanges: true }, d => {
