@@ -180,3 +180,17 @@ dialog h3 { margin: 0; }
 .extra-row { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 14px; font-variant-numeric: tabular-nums; }
 .extra .row { margin-top: 10px; }
 .tablewrap { overflow-x: auto; }
+
+/* Essen in Yazio eintragen */
+#yazioadd textarea { width: 100%; font: inherit; resize: vertical; }
+#yazioadd select { width: 100%; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface2); color: var(--text); font: inherit; font-size: 15px; }
+.meals { display: flex; margin-top: 12px; }
+.meals button { flex: 1; padding: 8px 4px; }
+.food { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; display: grid; gap: 8px; }
+.food .top2 { display: flex; align-items: center; gap: 10px; }
+.food .n { flex: 1; font-weight: 600; overflow-wrap: anywhere; }
+.food .p { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.food .top2 button { padding: 6px 10px; font-size: 13px; }
+.food .amt { display: grid; grid-template-columns: 110px 1fr; gap: 8px; align-items: center; }
+.food .hint { margin: 0; }
+#yazioadd [data-save] { margin-top: 12px; }

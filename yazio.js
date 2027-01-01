@@ -1,5 +1,5 @@
 'use strict';
-// Yazio-Anzeige (nur lesen). Läuft über einen kleinen Vermittler (worker/yazio-proxy.js), weil Yazio
+// Yazio-Anzeige und Zugriff (Eintragen: yazio-add.js). Läuft über einen kleinen Vermittler (worker/yazio-proxy.js), weil Yazio
 // direkte Browser-Anfragen blockiert. Das Passwort wird nur zur Anmeldung durchgereicht und nie gespeichert;
 // gespeichert wird nur der Zugangsschlüssel (Token), und zwar ausschließlich auf diesem Gerät.
 (() => {
@@ -32,6 +32,11 @@
     const r = await fetch(PROXY + path, { headers: { Authorization: 'Bearer ' + tk } });
     if (!r.ok) throw new Error('Yazio ' + r.status);
     return r.json();
+  }
+  async function send(method, path, body) {
+    const tk = await token(); if (!tk) throw new Error('Yazio ist nicht verbunden');
+    const r = await fetch(PROXY + path, { method, headers: { Authorization: 'Bearer ' + tk, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error('Yazio ' + r.status);
   }
 
   function summarize(s) {
@@ -77,9 +82,10 @@
 
   function renderSettings() {
     const conn = !!get(TKEY);
+    dispatchEvent(new Event('yazio-connection'));
     $('#yazioform').hidden = conn || !PROXY; $('#yazioconn').hidden = !conn;
     $('#yaziostatus').textContent = !PROXY ? 'Yazio-Anbindung wird gerade eingerichtet.'
-      : conn ? 'Verbunden. Deine Kalorien von heute erscheinen auf der Startseite.'
+      : conn ? 'Verbunden. Deine Kalorien von heute erscheinen auf der Startseite, dort kannst du auch Essen eintragen.'
       : 'Melde dich mit deinen Yazio-Daten an. Das Passwort wird nur an Yazio weitergegeben und nirgends gespeichert.';
   }
 
@@ -95,5 +101,6 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
   addEventListener('online', refresh);
   document.addEventListener('click', ev => { if (ev.target.closest('.tabs button[data-view="today"]')) refresh(); });
+  window.Yazio = { api, send, refresh, connected: () => !!(PROXY && get(TKEY)) };
   renderSettings(); refresh();
 })();
